@@ -24,11 +24,18 @@ class Sha512CryptTest {
     }
 
     @Test
-    fun `긴 비밀번호도 명세의 테스트 벡터와 같다`() {
+    fun `반복 횟수를 명시하면 기본값과 같아도 rounds를 남긴다`() {
         assertEquals(
-            "\$6\$rounds=5000\$toolongsaltstrin\$lQ8jolhgVRVhY4b5pZKaysCLi0QBxGoNeKQzQ3glMhwllF7oGDZxUhx1yxdYcz/e1JSbq3y6JMxxl8audkUEm0"
-                .replace("rounds=5000\$", ""),
+            "\$6\$rounds=5000\$toolongsaltstrin\$lQ8jolhgVRVhY4b5pZKaysCLi0QBxGoNeKQzQ3glMhwllF7oGDZxUhx1yxdYcz/e1JSbq3y6JMxxl8audkUEm0",
             Sha512Crypt.hash("This is just a test", "toolongsaltstring", rounds = 5000),
+        )
+    }
+
+    @Test
+    fun `범위보다 작은 반복 횟수는 명세대로 1000으로 맞추고 결과에도 맞춘 값을 남긴다`() {
+        assertEquals(
+            "\$6\$rounds=1000\$roundstoolow\$kUMsbe306n21p9R.FRkW3IGn.S9NPN0x50YhH1xhLsPuWGsUSklZt58jaTfF4ZEQpyUNGc0dqbpBYYBaHHrsX.",
+            Sha512Crypt.hash("the minimum number is still observed", "roundstoolow", rounds = 10),
         )
     }
 

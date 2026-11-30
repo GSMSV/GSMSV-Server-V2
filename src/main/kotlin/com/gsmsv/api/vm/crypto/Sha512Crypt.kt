@@ -93,15 +93,16 @@ object Sha512Crypt {
     fun hash(password: String): String = hash(password, randomSalt())
 
     /**
-     * [salt]는 앞 16자만 쓴다. [rounds]가 기본값(5000)이 아니면 결과에 `rounds=`를 남긴다.
+     * [salt]는 앞 16자만 쓴다. [rounds]를 주면 값과 상관없이 결과에 `rounds=`를 남기고, 주지 않으면 5000번 돌리고 남기지 않는다.
+     * 명세대로 [rounds]는 1000~999,999,999로 맞추고, 결과의 `rounds=`에도 맞춘 값을 쓴다.
      * 명세의 테스트 벡터와 비교할 수 있게 공개한다.
      */
     fun hash(
         password: String,
         salt: String,
-        rounds: Int = DEFAULT_ROUNDS,
+        rounds: Int? = null,
     ): String {
-        val effectiveRounds = rounds.coerceIn(MIN_ROUNDS, MAX_ROUNDS)
+        val effectiveRounds = rounds?.coerceIn(MIN_ROUNDS, MAX_ROUNDS) ?: DEFAULT_ROUNDS
         val saltText = salt.take(MAX_SALT_LENGTH)
         require(saltText.all { it in ITOA64 }) { "솔트에 쓸 수 없는 글자가 있습니다." }
         val p = password.toByteArray(Charsets.UTF_8)
@@ -133,7 +134,7 @@ object Sha512Crypt {
                 }
         }
 
-        val roundsPart = if (effectiveRounds == DEFAULT_ROUNDS) "" else "$ROUNDS_PREFIX$effectiveRounds\$"
+        val roundsPart = if (rounds == null) "" else "$ROUNDS_PREFIX$effectiveRounds\$"
         return "$PREFIX$roundsPart$saltText\$${encode(c)}"
     }
 
