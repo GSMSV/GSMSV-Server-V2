@@ -12,6 +12,7 @@ import com.gsmsv.api.global.authorization.RequirePermission
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.TeamLoader
 import com.gsmsv.api.global.grn.Grn
+import com.gsmsv.api.global.idempotency.Idempotent
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.global.security.AuthenticatedUser
@@ -66,6 +67,7 @@ class AppController(
     }
 
     @Authenticated
+    @Idempotent
     @PostMapping("/api/v2/apps")
     @ResponseStatus(HttpStatus.CREATED)
     fun createPersonalApp(
@@ -74,6 +76,7 @@ class AppController(
     ): CreateAppResponse = appCommandService.createPersonalApp(user, request.name)
 
     @RequirePermission(Action.CREATE)
+    @Idempotent
     @PostMapping("/api/v2/teams/{team_id}/apps")
     @ResponseStatus(HttpStatus.CREATED)
     fun createTeamApp(
