@@ -21,6 +21,7 @@ import io.mockk.verify
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
+import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
@@ -107,6 +108,22 @@ class DatabaseManageControllerTest(
             .andExpect {
                 status { isConflict() }
                 jsonPath("$.code") { value("EXTENSION_NOT_YET_AVAILABLE") }
+            }
+    }
+
+    @Test
+    fun `같은 DB가 동시에 바뀌어 저장이 밀리면 409 CONFLICT이다`() {
+        every { loader.load(UserActor(ME), GRN, Action.UPDATE, reader) } returns database
+        every { manageService.rename(database, "새 이름") } throws ObjectOptimisticLockingFailureException(Database::class.java, DB_ID)
+
+        mockMvc
+            .patch("/api/v2/databases/$GRN") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"name":"새 이름"}"""
+            }.andExpect {
+                status { isConflict() }
+                jsonPath("$.code") { value("CONFLICT") }
             }
     }
 
