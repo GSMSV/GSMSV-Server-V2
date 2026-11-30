@@ -19,6 +19,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 
 class DatabaseManageServiceTest {
     private val repository = mockk<DatabaseRepository>()
@@ -54,12 +55,26 @@ class DatabaseManageServiceTest {
     }
 
     @Test
-    fun `지우는 중인 DB의 이름은 바꿀 수 없다`() {
-        val database = activeDatabase().apply { startDeleting() }
+    fun `만드는 중·삭제 중·실패한 DB의 이름은 바꿀 수 없다`() {
+        val creating = Database.create(DB_ID, "DB", Owner.User(ME), DatabaseEngine.MYSQL, ME, now.plusSeconds(DAY))
+        val failed = Database.create(DB_ID, "DB", Owner.User(ME), DatabaseEngine.MYSQL, ME, now.plusSeconds(DAY)).apply { markFailed() }
+        val deleting = activeDatabase().apply { startDeleting() }
 
-        val error = assertFailsWith<BusinessException> { service().rename(database, "새 이름") }
+        for (database in listOf(creating, failed, deleting)) {
+            val error = assertFailsWith<BusinessException> { service().rename(database, "새 이름") }
+            assertEquals(ErrorCode.CONFLICT, error.errorCode)
+            assertNotEquals("새 이름", database.name)
+        }
+        verify(exactly = 0) { repository.saveAndFlush(any()) }
+    }
 
-        assertEquals(ErrorCode.CONFLICT, error.errorCode)
+    @Test
+    fun `정지 유예 중인 DB도 이름을 바꿀 수 있다`() {
+        val database = suspendedDatabase(expiresAt = now.minusSeconds(DAY))
+
+        val response = service().rename(database, "새 이름")
+
+        assertEquals("새 이름", response.name)
     }
 
     @Test

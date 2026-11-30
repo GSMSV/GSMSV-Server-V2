@@ -42,8 +42,7 @@ class DatabaseManageService(
                 details = mapOf("fields" to listOf(FieldErrorDetail("name", "DB 이름은 공백 제거 후 1~30자여야 합니다."))),
             )
         }
-        // 지우는 중인 DB의 이름을 바꿔도 의미가 없다
-        if (database.status == DatabaseStatus.DELETING) throw BusinessException(ErrorCode.CONFLICT)
+        if (database.status !in MANAGEABLE) throw BusinessException(ErrorCode.CONFLICT)
         database.rename(name)
         // 저장해 두고 동시 변경 충돌이 있으면 여기서 알린다
         databaseRepository.saveAndFlush(database)
@@ -63,7 +62,7 @@ class DatabaseManageService(
     fun extend(database: Database): DatabaseExtendResponse {
         // 전용형의 연장·잠금 해제 방식은 아직 정하지 않았다. 1차는 공유형만 한다
         if (database.isolation == DatabaseIsolation.DEDICATED) throw BusinessException(ErrorCode.NOT_SUPPORTED_FOR_DEDICATED)
-        if (database.status !in EXTENDABLE) throw BusinessException(ErrorCode.CONFLICT)
+        if (database.status !in MANAGEABLE) throw BusinessException(ErrorCode.CONFLICT)
 
         val now = Instant.now(clock)
         if (now.isBefore(database.expiresAt.minus(EXTEND_WINDOW))) throw BusinessException(ErrorCode.EXTENSION_NOT_YET_AVAILABLE)
@@ -82,7 +81,7 @@ class DatabaseManageService(
         val EXTEND_WINDOW: Duration = Duration.ofDays(7)
         val EXTEND_LENGTH: Duration = Duration.ofDays(14)
 
-        // 정지 유예 중에도 연장할 수 있다. 만드는 중·삭제 중·실패한 DB는 늘릴 이유가 없다
-        val EXTENDABLE = setOf(DatabaseStatus.ACTIVE, DatabaseStatus.SUSPENDED)
+        // 이름 수정·연장 모두 정지 유예 중에도 할 수 있다. 만드는 중·삭제 중·실패한 DB는 409 CONFLICT다 (계약 7.7·7.9)
+        val MANAGEABLE = setOf(DatabaseStatus.ACTIVE, DatabaseStatus.SUSPENDED)
     }
 }
