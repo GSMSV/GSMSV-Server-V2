@@ -1,6 +1,7 @@
 package com.gsmsv.api.operation.repository
 
 import com.gsmsv.api.operation.domain.Operation
+import com.gsmsv.api.operation.domain.OperationType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -14,6 +15,8 @@ import java.time.Instant
 interface OperationRepository : JpaRepository<Operation, String> {
     /** Infra에 맡겼고 아직 끝나지 않은 작업 */
     fun findAllByFinishedAtIsNullAndJobIdIsNotNull(): List<Operation>
+
+    fun findAllByTypeAndFinishedAtIsNullAndJobIdIsNull(type: OperationType): List<Operation>
 
     @Modifying
     @Query("delete from Operation o where o.finishedAt < :before")

@@ -2,6 +2,8 @@ package com.gsmsv.api.app.controller
 
 import com.gsmsv.api.app.domain.App
 import com.gsmsv.api.app.dto.CreateAppRequest
+import com.gsmsv.api.app.dto.CreateAppResponse
+import com.gsmsv.api.app.dto.UpdateAppRequest
 import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.app.service.AppCommandService
 import com.gsmsv.api.app.service.AppQueryService
@@ -23,6 +25,9 @@ import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
+import com.gsmsv.api.operation.domain.Operation
+import com.gsmsv.api.operation.domain.OperationType
+import com.gsmsv.api.operation.dto.OperationAcceptedResponse
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.domain.TeamStatus
 import com.gsmsv.api.team.service.TeamService
@@ -45,6 +50,86 @@ class AppControllerTest {
     private val controller =
         AppController(commandService, loader, teamService, queryService, resourceLoader, resourceReader)
     private val user = AuthenticatedUser(USER_ID, Role.USER)
+
+    @Test
+    fun `앱 이름 수정은 개인 소유자와 팀장 및 DevOps에게 허용한다`() {
+        val personal = app(Owner.User(USER_ID))
+        val teamApp = app(Owner.Team(TEAM_ID))
+        every { resourceReader.type } returns ResourceType.APP
+        every { resourceReader.findById(APP_ID) } returnsMany listOf(personal, teamApp, teamApp, teamApp)
+        every { commandService.rename(any(), any(), "새 이름") } returns mockk()
+        every { queryService.get(any(), any()) } returns mockk()
+
+        controller.updateApp(user, Grn.parse("grn:$USER_ID:$APP_ID"), UpdateAppRequest("새 이름"))
+        for (role in listOf(TeamRole.LEADER, TeamRole.DEVOPS)) {
+            every { memberships.findRole(TEAM_ID, USER_ID) } returns role
+            controller.updateApp(user, Grn.parse("grn:$TEAM_ID:$APP_ID"), UpdateAppRequest("새 이름"))
+        }
+        controller.updateApp(AuthenticatedUser(USER_ID, Role.ADMIN), Grn.parse("grn:$TEAM_ID:$APP_ID"), UpdateAppRequest("새 이름"))
+
+        verify(exactly = 1) { commandService.rename(UserActor(USER_ID), "grn:$USER_ID:$APP_ID", "새 이름") }
+        verify(exactly = 2) { commandService.rename(UserActor(USER_ID), "grn:$TEAM_ID:$APP_ID", "새 이름") }
+        verify(exactly = 1) { commandService.rename(AdminActor(USER_ID), "grn:$TEAM_ID:$APP_ID", "새 이름") }
+    }
+
+    @Test
+    fun `일반 팀원은 앱 이름을 수정할 수 없다`() {
+        every { commandService.rename(UserActor(USER_ID), "grn:$TEAM_ID:$APP_ID", "새 이름") } throws
+            BusinessException(ErrorCode.ACCESS_DENIED)
+
+        val error =
+            assertThrows<BusinessException> {
+                controller.updateApp(user, Grn.parse("grn:$TEAM_ID:$APP_ID"), UpdateAppRequest("새 이름"))
+            }
+
+        assertEquals(ErrorCode.ACCESS_DENIED, error.errorCode)
+        verify(exactly = 1) { commandService.rename(UserActor(USER_ID), "grn:$TEAM_ID:$APP_ID", "새 이름") }
+    }
+
+    @Test
+    fun `앱 삭제는 확인 이름이 일치할 때 작업을 시작한다`() {
+        val app = app(Owner.User(USER_ID))
+        val operation = Operation("op-5r8t2y6w3kqm", OperationType.APP_DELETE, "grn:$USER_ID:$APP_ID", app.owner, USER_ID, Instant.now())
+        every { resourceReader.type } returns ResourceType.APP
+        every { resourceReader.findById(APP_ID) } returns app
+        every { commandService.beginDeletion(UserActor(USER_ID), "grn:$USER_ID:$APP_ID", USER_ID, app.name) } returns
+            OperationAcceptedResponse.of(operation, mockk<CreateAppResponse>())
+
+        val response = controller.deleteApp(user, Grn.parse("grn:$USER_ID:$APP_ID"), app.name)
+
+        assertEquals(operation.id, response.operation.id)
+        assertEquals("app.delete", response.operation.type)
+        verify(exactly = 1) { commandService.beginDeletion(UserActor(USER_ID), "grn:$USER_ID:$APP_ID", USER_ID, app.name) }
+    }
+
+    @Test
+    fun `확인 이름이 다르면 삭제 작업을 등록하지 않는다`() {
+        val app = app(Owner.User(USER_ID))
+        every { commandService.beginDeletion(UserActor(USER_ID), "grn:$USER_ID:$APP_ID", USER_ID, "다른 이름") } throws
+            BusinessException(ErrorCode.CONFIRMATION_MISMATCH)
+
+        val error =
+            assertThrows<BusinessException> {
+                controller.deleteApp(user, Grn.parse("grn:$USER_ID:$APP_ID"), "다른 이름")
+            }
+
+        assertEquals(ErrorCode.CONFIRMATION_MISMATCH, error.errorCode)
+        verify(exactly = 1) { commandService.beginDeletion(UserActor(USER_ID), "grn:$USER_ID:$APP_ID", USER_ID, "다른 이름") }
+    }
+
+    @Test
+    fun `일반 팀원은 앱을 삭제할 수 없다`() {
+        every { commandService.beginDeletion(UserActor(USER_ID), "grn:$TEAM_ID:$APP_ID", USER_ID, "이름") } throws
+            BusinessException(ErrorCode.ACCESS_DENIED)
+
+        val error =
+            assertThrows<BusinessException> {
+                controller.deleteApp(user, Grn.parse("grn:$TEAM_ID:$APP_ID"), "이름")
+            }
+
+        assertEquals(ErrorCode.ACCESS_DENIED, error.errorCode)
+        verify(exactly = 1) { commandService.beginDeletion(UserActor(USER_ID), "grn:$TEAM_ID:$APP_ID", USER_ID, "이름") }
+    }
 
     @Test
     fun `승인된 팀은 팀장과 DevOps가 앱을 만들 수 있다`() {
