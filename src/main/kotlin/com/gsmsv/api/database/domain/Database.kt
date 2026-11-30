@@ -141,8 +141,12 @@ class Database(
         writeLocked = false
     }
 
+    /** 만드는 중이거나 이미 삭제 중·삭제된 DB는 삭제를 시작할 수 없다 */
+    val canStartDeleting: Boolean
+        get() = status in DELETABLE
+
     fun startDeleting() {
-        check(status in DELETABLE) { "이 상태의 DB는 삭제를 시작할 수 없습니다." }
+        check(canStartDeleting) { "이 상태의 DB는 삭제를 시작할 수 없습니다." }
         status = DatabaseStatus.DELETING
     }
 
