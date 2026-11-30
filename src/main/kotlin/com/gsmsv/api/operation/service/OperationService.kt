@@ -64,7 +64,7 @@ class OperationService(
     @Transactional
     fun completeLocal(operationId: String) {
         val operation = find(operationId)
-        check(operation.type == OperationType.APP_DELETE && operation.jobId == null) { "로컬 삭제 작업이 아닙니다." }
+        check(operation.type in LOCAL_TYPES && operation.jobId == null) { "로컬 삭제 작업이 아닙니다." }
         report(operation, OperationStatus.SUCCEEDED, OperationStage.RUNNING, 0, null)
     }
 
@@ -150,6 +150,9 @@ class OperationService(
         operationRepository.findById(operationId).orElseThrow { IllegalStateException("operation이 없습니다: $operationId") }
 
     private companion object {
+        // Infra 작업 없이 이 서버가 직접 하는 작업
+        val LOCAL_TYPES = setOf(OperationType.APP_DELETE, OperationType.DATABASE_DELETE)
+
         val RETRYABLE_FAILURE = OperationError("OPERATION_FAILED", "작업을 마치지 못했습니다. 잠시 뒤 다시 시도해 주세요.", retryable = true)
         val PERMANENT_FAILURE = OperationError("OPERATION_FAILED", "작업을 마치지 못했습니다. 관리자에게 문의해 주세요.", retryable = false)
         val JOB_LOST = OperationError("OPERATION_INTERRUPTED", "작업이 중간에 끊겼습니다. 잠시 뒤 다시 시도해 주세요.", retryable = true)
