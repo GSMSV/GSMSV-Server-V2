@@ -2,6 +2,7 @@ package com.gsmsv.api.vm.config
 
 import com.gsmsv.api.infra.config.InfraProfiles
 import com.gsmsv.api.vm.service.Ipv4
+import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.Positive
@@ -33,7 +34,12 @@ data class VmPlacementProperties(
     @field:Positive @field:Max(1) val ssdUsableRatio: Double = 0.8,
     /** 노드마다 VM에 주지 않고 남겨 둘 RAM(MiB). 운영 인프라 몫이 정해지기 전까지는 0이다 (quota.md 2장 미정) */
     @field:PositiveOrZero val reservedMemoryMb: Long = 0,
-)
+) {
+    // 범위가 뒤집혀 있으면 VM을 만들 때가 아니라 기동할 때 드러나게 한다
+    @get:AssertTrue(message = "gsmsv.vm.placement.vmid-first가 vmid-last보다 크다")
+    val isVmidRangeValid: Boolean
+        get() = vmidFirst <= vmidLast
+}
 
 /** 내부 IP 대역 (IPv4, 양 끝 포함). 형식이 틀리면 기동에 실패한다 */
 data class VmAddressRange(

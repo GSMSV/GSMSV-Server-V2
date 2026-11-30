@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class VmPlacementServiceTest {
     private val nodeClient = mockk<NodeInfraClient>()
@@ -106,6 +108,12 @@ class VmPlacementServiceTest {
         assertEquals("198.51.100.0", Ipv4.format(Ipv4.toLong("198.51.99.255") + 1))
         assertThrows<IllegalArgumentException> { Ipv4.toLong("192.0.2.256") }
         assertThrows<IllegalArgumentException> { VmAddressRange("192.0.2.12", "192.0.2.10") }
+    }
+
+    @Test
+    fun `VM 번호 범위가 뒤집혀 있으면 설정 검증에 걸린다`() {
+        assertTrue(VmPlacementProperties(vmidFirst = 100, vmidLast = 100).isVmidRangeValid)
+        assertFalse(VmPlacementProperties(vmidFirst = 200, vmidLast = 100).isVmidRangeValid)
     }
 
     private fun node(
