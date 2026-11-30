@@ -16,3 +16,9 @@ data class RenameDatabaseResponse(
 data class DatabaseExtendResponse(
     val expiresAt: Instant,
 )
+
+/** `202` 응답 `{operation, resource}`의 `resource` (계약 `DatabaseOperationResponse`) */
+data class DatabaseOperationResource(
+    val grn: String,
+    val status: String,
+)
