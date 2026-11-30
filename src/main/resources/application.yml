@@ -49,7 +49,7 @@ gsmsv:
     client-secret: ${DATAGSM_CLIENT_SECRET}
     redirect-uri: ${DATAGSM_REDIRECT_URI}
   rate-limit:
-    # 한도 값은 Contracts-V2 openapi/auth.yaml(IP당 분당 10회)과 services/one-touch-deploy.md(사용자당 분당 60회)를 따른다
+    # 한도 값은 Contracts-V2 openapi/auth.yaml(IP당 분당 10회), services/one-touch-deploy.md(사용자당 분당 60회), openapi/vm.yaml(VM 생성 사용자당 분당 5회)을 따른다
     # 카운터는 인스턴스 메모리에만 있다. IP 기준은 프록시 뒤에서 전달 헤더를 해석하도록 서버가 설정돼 있어야 실제 클라이언트 IP가 된다
     enabled: true
     rules:
@@ -62,6 +62,12 @@ gsmsv:
         paths: /api/v2/apps/subdomains/availability
         key: USER
         limit: 60
+        window: 1m
+      - name: vm-create
+        paths: /api/v2/vms,/api/v2/teams/*/vms
+        methods: POST
+        key: USER
+        limit: 5
         window: 1m
   quota:
     # Contracts-V2 policies/quota.md 3·4장의 값이다. 배포 없이 바꿀 수 있게 프로필 설정이나 환경 변수로 덮어쓴다
@@ -113,6 +119,14 @@ gsmsv:
         # 공식 최소 512 MB를 1 GiB로 올림했다
         min-ram-gib: 1
         min-ssd-gib: 4
+        # Debian 공식 클라우드 이미지의 기본 계정 이름이다
+        initial-user: debian
+    placement:
+      # VM에 줄 내부 IP 대역은 운영 정보라 환경 변수로만 받는다. dev·local(모의 Infra)은 비어 있으면 문서용 대역을 쓴다
+      internal-ip-first: ${VM_INTERNAL_IP_FIRST:}
+      internal-ip-last: ${VM_INTERNAL_IP_LAST:}
+      vmid-first: 10000
+      vmid-last: 99999
   infra:
     # Go 내부 API 연결 설정. 값은 환경 변수로만 받고 기본값에 실제 값을 두지 않는다 (dev·local은 모의 구현이라 비어 있어도 된다)
     base-url: ${INFRA_BASE_URL:}

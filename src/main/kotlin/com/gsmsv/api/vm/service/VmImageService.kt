@@ -22,6 +22,7 @@ class VmImageService(
             minRamGib = minRamGib,
             // Proxmox는 디스크를 줄일 수 없어서 템플릿 디스크보다 작게 만들 수 없다 (Contracts-V2 `policies/quota.md` 5장)
             minSsdGib = maxOf(minSsdGib, templateDiskGib ?: 0),
+            initialUser = initialUser,
         )
 
     private companion object {

@@ -46,6 +46,13 @@ class Vm(
     val initialPasswordEncrypted: String,
     @Column(name = "created_by", nullable = false, updatable = false, length = 17)
     val createdBy: String,
+    /** VM이 있는 Proxmox 노드. 운영 정보라 사용자 응답에 넣지 않는다. v1에서 옮겨 온 VM은 모를 수 있다 */
+    @Column(updatable = false, length = 63)
+    val node: String? = null,
+    /** Proxmox VM 번호. 운영 정보라 사용자 응답에 넣지 않는다 */
+    @Column(updatable = false)
+    val vmid: Int? = null,
+    initialInternalIp: String? = null,
     initialExpiresAt: Instant,
     initialCreatedAt: Instant = Instant.now(),
 ) : OwnedResource {
@@ -54,7 +61,7 @@ class Vm(
         private set
 
     @Column(name = "internal_ip", length = 45)
-    final var internalIp: String? = null
+    final var internalIp: String? = initialInternalIp
         private set
 
     @Enumerated(EnumType.STRING)
@@ -98,6 +105,12 @@ class Vm(
         check(status == VmStatus.CREATING) { "만드는 중인 VM만 사용 중으로 바꿀 수 있습니다." }
         this.internalIp = internalIp
         status = VmStatus.ACTIVE
+    }
+
+    /** 만들 때 정한 내부 IP 그대로 사용 중으로 바꾼다 (VM 만들기 작업이 끝났을 때) */
+    fun markActive() {
+        val ip = checkNotNull(internalIp) { "내부 IP가 정해지지 않은 VM입니다." }
+        markActive(ip)
     }
 
     fun markFailed() {
@@ -165,6 +178,7 @@ class Vm(
             initialPasswordEncrypted: String,
             createdBy: String,
             expiresAt: Instant,
+            placement: VmPlacement? = null,
         ): Vm =
             Vm(
                 id = id,
@@ -183,7 +197,17 @@ class Vm(
                 initialUsername = initialUsername,
                 initialPasswordEncrypted = initialPasswordEncrypted,
                 createdBy = createdBy,
+                node = placement?.node,
+                vmid = placement?.vmid,
+                initialInternalIp = placement?.internalIp,
                 initialExpiresAt = expiresAt,
             )
     }
 }
+
+/** 새 VM을 둘 곳. 셋 다 Server가 고른다 (Contracts-V2 `policies/kotlin-go-boundary.md` 4장) */
+data class VmPlacement(
+    val node: String,
+    val vmid: Int,
+    val internalIp: String,
+)

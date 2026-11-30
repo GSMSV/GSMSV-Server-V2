@@ -24,7 +24,12 @@ class FakeVmInfraClientTest {
             memoryMb = 4096,
             ssdGb = 20,
             internalIp = "192.0.2.23",
-            cloudInit = InfraVmCloudInit(user = "ubuntu", password = "example-password-1", hostname = "web"),
+            cloudInit =
+                InfraVmCloudInit(
+                    user = "ubuntu",
+                    passwordHash = PASSWORD_HASH,
+                    hostname = "web",
+                ),
         )
 
     @Test
@@ -76,6 +81,9 @@ class FakeVmInfraClientTest {
     }
 
     private companion object {
+        // Contracts-V2 openapi/internal.yaml 예시의 SHA-512 crypt 값 (문서용 평문 example-password-1)
+        const val PASSWORD_HASH =
+            "\$6\$examplesalt0\$2JfM0Ti.cvqr0bvAF6JTKw/umeKwk/d/Uv0fdIgBrV3HbBIBe0ciYjL7ka3fdoccr02qCQWzCTTyogwoLOoED0"
         const val VM_ID = "vm-k3m9x2p7q4ta"
     }
 }

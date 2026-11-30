@@ -8,6 +8,9 @@ import com.gsmsv.api.team.service.TeamVmUsage
 import com.gsmsv.api.user.domain.User
 import com.gsmsv.api.user.repository.UserRepository
 import com.gsmsv.api.vm.domain.Vm
+import com.gsmsv.api.vm.domain.VmPlacement
+import com.gsmsv.api.vm.domain.VmStatus
+import com.gsmsv.api.vm.repository.VmNodeSpecSum
 import com.gsmsv.api.vm.repository.VmRepository
 import com.gsmsv.api.vm.service.VmResourceReader
 import com.gsmsv.api.vm.service.VmService
@@ -15,9 +18,11 @@ import com.gsmsv.api.vm.service.VmTeamUsageReader
 import com.gsmsv.api.vm.service.VmUsage
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import kotlin.test.assertEquals
@@ -98,6 +103,58 @@ class VmPersistenceTest
             assertEquals(TeamVmUsage(0, 0, 0), teamUsageReader.readUsage(IdGenerator.teamId()))
         }
 
+        @Test
+        fun `배치용 조회는 지워지지 않은 VM의 번호와 IP만 읽고 만드는 중인 VM 사양을 노드별로 더한다`() {
+            val creatorId = saveUser()
+            saveVm(Owner.User(creatorId), creatorId, placement = VmPlacement("node-t1", 90_001, "198.51.100.1"))
+            saveVm(
+                Owner.User(creatorId),
+                creatorId,
+                vcpu = 1,
+                ramGb = 2,
+                ssdGb = 10,
+                placement = VmPlacement("node-t1", 90_002, "198.51.100.2"),
+            )
+            saveVm(Owner.User(creatorId), creatorId, placement = VmPlacement("node-t1", 90_003, "198.51.100.3")).also {
+                it.markActive()
+                it.startDeleting()
+                it.markDeleted()
+                vmRepository.saveAndFlush(it)
+            }
+
+            val vmids = vmRepository.findUsedVmids()
+            val ips = vmRepository.findUsedInternalIps()
+            assertTrue(vmids.containsAll(listOf(90_001, 90_002)) && 90_003 !in vmids)
+            assertTrue(ips.containsAll(listOf("198.51.100.1", "198.51.100.2")) && "198.51.100.3" !in ips)
+            assertEquals(
+                VmNodeSpecSum("node-t1", 3, 6, 30),
+                vmRepository.sumSpecByNode(setOf(VmStatus.CREATING)).single { it.node == "node-t1" },
+            )
+        }
+
+        @Test
+        fun `지워지지 않은 VM끼리 VM 번호나 내부 IP가 겹치면 저장하지 못한다`() {
+            val creatorId = saveUser()
+            saveVm(Owner.User(creatorId), creatorId, placement = VmPlacement("node-t2", 90_101, "198.51.100.101"))
+
+            assertThrows<DataIntegrityViolationException> {
+                saveVm(Owner.User(creatorId), creatorId, placement = VmPlacement("node-t2", 90_101, "198.51.100.102"))
+            }
+        }
+
+        @Test
+        fun `지워진 VM의 내부 IP는 다시 쓸 수 있다`() {
+            val creatorId = saveUser()
+            saveVm(Owner.User(creatorId), creatorId, placement = VmPlacement("node-t3", 90_201, "198.51.100.201")).also {
+                it.markActive()
+                it.startDeleting()
+                it.markDeleted()
+                vmRepository.saveAndFlush(it)
+            }
+
+            saveVm(Owner.User(creatorId), creatorId, placement = VmPlacement("node-t3", 90_202, "198.51.100.201"))
+        }
+
         private fun saveUser(): String {
             val id = IdGenerator.userId()
             userRepository.saveAndFlush(
@@ -112,6 +169,7 @@ class VmPersistenceTest
             vcpu: Int = 2,
             ramGb: Int = 4,
             ssdGb: Int = 20,
+            placement: VmPlacement? = null,
         ): Vm =
             vmRepository.saveAndFlush(
                 Vm.create(
@@ -127,6 +185,7 @@ class VmPersistenceTest
                     initialPasswordEncrypted = "encrypted",
                     createdBy = createdBy,
                     expiresAt = Instant.now().plusSeconds(3600),
+                    placement = placement,
                 ),
             )
     }

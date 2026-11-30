@@ -36,6 +36,12 @@ enum class ErrorCode(
     QUOTA_EXCEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "개수 한도를 초과했습니다."),
     APP_QUOTA_EXCEEDED(HttpStatus.CONFLICT, "앱 개수 한도를 초과했습니다."),
     IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT, "같은 Idempotency-Key로 다른 요청을 보냈습니다."),
+
+    // VM 생성의 422 오류 (Contracts-V2 openapi/vm.yaml VmCreateUnprocessable)
+    BELOW_MIN_SPEC(HttpStatus.UNPROCESSABLE_CONTENT, "고른 운영체제의 최소 사양보다 작습니다."),
+    OVER_QUOTA_LEGACY(HttpStatus.UNPROCESSABLE_CONTENT, "이미 한도보다 많이 쓰고 있어 새로 만들 수 없습니다."),
+    POOL_EXHAUSTED(HttpStatus.UNPROCESSABLE_CONTENT, "전체 자원이 부족해 지금은 만들 수 없습니다."),
+    NO_NODE_CAPACITY(HttpStatus.UNPROCESSABLE_CONTENT, "이 사양이 들어갈 자리가 없습니다. 사양을 줄여 다시 시도해 주세요."),
     ENDPOINT_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 API가 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "이 API에서 지원하지 않는 HTTP 메서드입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 Content-Type입니다."),
