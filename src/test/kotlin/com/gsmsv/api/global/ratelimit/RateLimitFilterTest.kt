@@ -39,8 +39,9 @@ class RateLimitFilterTest {
         filter: RateLimitFilter,
         path: String,
         ip: String = "10.0.0.1",
+        method: String = "GET",
     ): MockHttpServletResponse {
-        val request = MockHttpServletRequest("GET", path).apply { remoteAddr = ip }
+        val request = MockHttpServletRequest(method, path).apply { remoteAddr = ip }
         val response = MockHttpServletResponse()
         filter.doFilter(request, response, MockFilterChain())
         return response
@@ -79,6 +80,16 @@ class RateLimitFilterTest {
         repeat(2) { call(filter, "/api/v2/auth/x", ip = "10.0.0.1") }
 
         assertEquals(200, call(filter, "/api/v2/auth/x", ip = "10.0.0.2").status)
+    }
+
+    @Test
+    fun `메서드를 정한 규칙은 그 메서드만 센다`() {
+        val filter =
+            filter(RateLimitProperties.Rule("vm-create", listOf("/api/v2/vms"), RateLimitProperties.Key.IP, 1, methods = listOf("post")))
+        assertEquals(200, call(filter, "/api/v2/vms", method = "POST").status)
+
+        repeat(3) { assertEquals(200, call(filter, "/api/v2/vms").status) }
+        assertEquals(429, call(filter, "/api/v2/vms", method = "POST").status)
     }
 
     @Test
