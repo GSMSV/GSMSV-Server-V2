@@ -73,6 +73,8 @@ class FakeVmInfraClient(
                 vcpu = request.vcpu,
                 memoryMb = request.memoryMb,
                 ssdGb = request.ssdGb,
+                lock = null,
+                provisioned = true,
                 observedAt = Instant.now(clock),
             )
         return accept(idempotencyKey, type = "vm.create", resourceId = request.id, lastStage = "networking")
