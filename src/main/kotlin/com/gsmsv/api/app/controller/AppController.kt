@@ -80,8 +80,7 @@ class AppController(
         @Valid @RequestBody request: UpdateAppRequest,
     ): CreateAppResponse {
         val actor = user.toActor()
-        val app = serviceResourceLoader.load(actor, grn.value, Action.UPDATE, appResourceReader)
-        return appCommandService.rename(actor, app, request.name)
+        return appCommandService.rename(actor, grn.value, request.name)
     }
 
     @RequirePermission(Action.DELETE)
@@ -94,9 +93,7 @@ class AppController(
         @RequestHeader(ConfirmationHeaders.NAME_HEADER, required = false) confirmName: String?,
     ): OperationAcceptedResponse<CreateAppResponse> {
         val actor = user.toActor()
-        val app = serviceResourceLoader.load(actor, grn.value, Action.DELETE, appResourceReader)
-        ConfirmationHeaders.requireName(confirmName, app.name)
-        return appCommandService.beginDeletion(actor, app, user.userId)
+        return appCommandService.beginDeletion(actor, grn.value, user.userId, confirmName)
     }
 
     @Authenticated

@@ -6,14 +6,18 @@ import com.gsmsv.api.app.dto.CreateAppResponse
 import com.gsmsv.api.app.repository.AppEnvironmentRepository
 import com.gsmsv.api.app.repository.AppQuotaLock
 import com.gsmsv.api.app.repository.AppRepository
+import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.Actor
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.PermissionsResolver
+import com.gsmsv.api.global.authorization.ServiceResourceLoader
+import com.gsmsv.api.global.authorization.ServiceResourceReader
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.ResourceType
+import com.gsmsv.api.global.response.ConfirmationHeaders
 import com.gsmsv.api.global.response.FieldErrorDetail
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
@@ -36,13 +40,21 @@ class AppCommandService(
     private val environmentRepository: AppEnvironmentRepository,
     private val operationService: OperationService,
     private val appQueryService: AppQueryService,
+    private val resourceLoader: ServiceResourceLoader,
+    private val resourceReader: AppResourceReader,
 ) {
+    private val lockingReader =
+        object : ServiceResourceReader<App> by resourceReader {
+            override fun findById(id: String): App? = appRepository.findForUpdate(id)
+        }
+
     @Transactional
     fun rename(
         actor: Actor,
-        app: App,
+        grn: String,
         name: String,
     ): CreateAppResponse {
+        val app = resourceLoader.load(actor, grn, Action.UPDATE, lockingReader)
         val normalizedName = name.trim()
         if (normalizedName.codePointCount(0, normalizedName.length) !in 1..30) {
             throw BusinessException(ErrorCode.VALIDATION_FAILED)
@@ -55,9 +67,12 @@ class AppCommandService(
     @Transactional
     fun beginDeletion(
         actor: Actor,
-        app: App,
+        grn: String,
         createdBy: String,
+        confirmName: String?,
     ): OperationAcceptedResponse<CreateAppResponse> {
+        val app = resourceLoader.load(actor, grn, Action.DELETE, lockingReader)
+        ConfirmationHeaders.requireName(confirmName, app.name)
         if (app.status == "deleting") throw BusinessException(ErrorCode.CONFLICT)
         app.beginDeletion()
         val saved = appRepository.saveAndFlush(app)

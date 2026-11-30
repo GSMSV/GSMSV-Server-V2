@@ -67,17 +67,15 @@ class AppControllerTest {
         }
         controller.updateApp(AuthenticatedUser(USER_ID, Role.ADMIN), Grn.parse("grn:$TEAM_ID:$APP_ID"), UpdateAppRequest("새 이름"))
 
-        verify(exactly = 1) { commandService.rename(UserActor(USER_ID), personal, "새 이름") }
-        verify(exactly = 2) { commandService.rename(UserActor(USER_ID), teamApp, "새 이름") }
-        verify(exactly = 1) { commandService.rename(AdminActor(USER_ID), teamApp, "새 이름") }
+        verify(exactly = 1) { commandService.rename(UserActor(USER_ID), "grn:$USER_ID:$APP_ID", "새 이름") }
+        verify(exactly = 2) { commandService.rename(UserActor(USER_ID), "grn:$TEAM_ID:$APP_ID", "새 이름") }
+        verify(exactly = 1) { commandService.rename(AdminActor(USER_ID), "grn:$TEAM_ID:$APP_ID", "새 이름") }
     }
 
     @Test
     fun `일반 팀원은 앱 이름을 수정할 수 없다`() {
-        val teamApp = app(Owner.Team(TEAM_ID))
-        every { resourceReader.type } returns ResourceType.APP
-        every { resourceReader.findById(APP_ID) } returns teamApp
-        every { memberships.findRole(TEAM_ID, USER_ID) } returns TeamRole.MEMBER
+        every { commandService.rename(UserActor(USER_ID), "grn:$TEAM_ID:$APP_ID", "새 이름") } throws
+            BusinessException(ErrorCode.ACCESS_DENIED)
 
         val error =
             assertThrows<BusinessException> {
@@ -85,7 +83,7 @@ class AppControllerTest {
             }
 
         assertEquals(ErrorCode.ACCESS_DENIED, error.errorCode)
-        verify(exactly = 0) { commandService.rename(any(), any(), any()) }
+        verify(exactly = 1) { commandService.rename(UserActor(USER_ID), "grn:$TEAM_ID:$APP_ID", "새 이름") }
     }
 
     @Test
@@ -94,21 +92,21 @@ class AppControllerTest {
         val operation = Operation("op-5r8t2y6w3kqm", OperationType.APP_DELETE, "grn:$USER_ID:$APP_ID", app.owner, USER_ID, Instant.now())
         every { resourceReader.type } returns ResourceType.APP
         every { resourceReader.findById(APP_ID) } returns app
-        every { commandService.beginDeletion(UserActor(USER_ID), app, USER_ID) } returns
+        every { commandService.beginDeletion(UserActor(USER_ID), "grn:$USER_ID:$APP_ID", USER_ID, app.name) } returns
             OperationAcceptedResponse.of(operation, mockk<CreateAppResponse>())
 
         val response = controller.deleteApp(user, Grn.parse("grn:$USER_ID:$APP_ID"), app.name)
 
         assertEquals(operation.id, response.operation.id)
         assertEquals("app.delete", response.operation.type)
-        verify(exactly = 1) { commandService.beginDeletion(UserActor(USER_ID), app, USER_ID) }
+        verify(exactly = 1) { commandService.beginDeletion(UserActor(USER_ID), "grn:$USER_ID:$APP_ID", USER_ID, app.name) }
     }
 
     @Test
     fun `확인 이름이 다르면 삭제 작업을 등록하지 않는다`() {
         val app = app(Owner.User(USER_ID))
-        every { resourceReader.type } returns ResourceType.APP
-        every { resourceReader.findById(APP_ID) } returns app
+        every { commandService.beginDeletion(UserActor(USER_ID), "grn:$USER_ID:$APP_ID", USER_ID, "다른 이름") } throws
+            BusinessException(ErrorCode.CONFIRMATION_MISMATCH)
 
         val error =
             assertThrows<BusinessException> {
@@ -116,23 +114,21 @@ class AppControllerTest {
             }
 
         assertEquals(ErrorCode.CONFIRMATION_MISMATCH, error.errorCode)
-        verify(exactly = 0) { commandService.beginDeletion(any(), any(), any()) }
+        verify(exactly = 1) { commandService.beginDeletion(UserActor(USER_ID), "grn:$USER_ID:$APP_ID", USER_ID, "다른 이름") }
     }
 
     @Test
     fun `일반 팀원은 앱을 삭제할 수 없다`() {
-        val teamApp = app(Owner.Team(TEAM_ID))
-        every { resourceReader.type } returns ResourceType.APP
-        every { resourceReader.findById(APP_ID) } returns teamApp
-        every { memberships.findRole(TEAM_ID, USER_ID) } returns TeamRole.MEMBER
+        every { commandService.beginDeletion(UserActor(USER_ID), "grn:$TEAM_ID:$APP_ID", USER_ID, "이름") } throws
+            BusinessException(ErrorCode.ACCESS_DENIED)
 
         val error =
             assertThrows<BusinessException> {
-                controller.deleteApp(user, Grn.parse("grn:$TEAM_ID:$APP_ID"), teamApp.name)
+                controller.deleteApp(user, Grn.parse("grn:$TEAM_ID:$APP_ID"), "이름")
             }
 
         assertEquals(ErrorCode.ACCESS_DENIED, error.errorCode)
-        verify(exactly = 0) { commandService.beginDeletion(any(), any(), any()) }
+        verify(exactly = 1) { commandService.beginDeletion(UserActor(USER_ID), "grn:$TEAM_ID:$APP_ID", USER_ID, "이름") }
     }
 
     @Test

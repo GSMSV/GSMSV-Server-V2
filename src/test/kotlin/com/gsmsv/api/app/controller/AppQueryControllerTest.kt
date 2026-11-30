@@ -39,7 +39,7 @@ class AppQueryControllerTest(
     fun `앱 수정은 이름만 받고 상세 응답을 반환한다`() {
         val app = App(APP_ID, "이전 이름", Owner.User(USER_ID), USER_ID, Instant.parse("2027-01-01T00:00:00Z"))
         every { resourceLoader.load(UserActor(USER_ID), GRN, Action.UPDATE, reader) } returns app
-        every { commands.rename(UserActor(USER_ID), app, "새 이름") } answers {
+        every { commands.rename(UserActor(USER_ID), GRN, "새 이름") } answers {
             app.rename("새 이름")
             detail(app)
         }
@@ -71,7 +71,7 @@ class AppQueryControllerTest(
         val app = App(APP_ID, "이름", Owner.User(USER_ID), USER_ID, Instant.parse("2027-01-01T00:00:00Z"))
         val operation = Operation("op-7w8k9q0p1a2s", OperationType.APP_DELETE, GRN, app.owner, USER_ID, Instant.now())
         every { resourceLoader.load(UserActor(USER_ID), GRN, Action.DELETE, reader) } returns app
-        every { commands.beginDeletion(UserActor(USER_ID), app, USER_ID) } answers {
+        every { commands.beginDeletion(UserActor(USER_ID), GRN, USER_ID, "이름") } answers {
             app.beginDeletion()
             OperationAcceptedResponse.of(operation, detail(app))
         }
