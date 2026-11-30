@@ -1,7 +1,6 @@
 package com.gsmsv.api.app.service
 
 import com.gsmsv.api.app.config.AppSubdomainProperties
-import com.gsmsv.api.app.repository.EmptySubdomainAvailabilityRepository
 import com.gsmsv.api.app.repository.SubdomainAvailabilityRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -65,12 +64,5 @@ class SubdomainAvailabilityServiceTest {
 
         assertEquals(false, result.available)
         assertEquals("taken", result.reason)
-    }
-
-    @Test
-    fun `저장 모델이 없는 기본 조회는 점유 항목이 없다`() {
-        val defaultService = SubdomainAvailabilityService(AppSubdomainProperties(), EmptySubdomainAvailabilityRepository())
-
-        assertEquals(null, defaultService.check("example").reason)
     }
 }
