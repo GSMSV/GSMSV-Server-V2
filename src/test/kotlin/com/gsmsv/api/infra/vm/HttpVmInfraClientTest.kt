@@ -42,7 +42,12 @@ class HttpVmInfraClientTest {
             memoryMb = 4096,
             ssdGb = 20,
             internalIp = "192.0.2.23",
-            cloudInit = InfraVmCloudInit(user = "ubuntu", password = "example-password-1", hostname = "web"),
+            cloudInit =
+                InfraVmCloudInit(
+                    user = "ubuntu",
+                    passwordHash = PASSWORD_HASH,
+                    hostname = "web",
+                ),
         )
 
     @Test
@@ -57,7 +62,7 @@ class HttpVmInfraClientTest {
                     """
                     {"id":"$VM_ID","node":"node-a","vmid":101,"image":"ubuntu-24.04","vcpu":2,"memory_mb":4096,
                      "ssd_gb":20,"internal_ip":"192.0.2.23",
-                     "cloud_init":{"user":"ubuntu","password":"example-password-1","hostname":"web"}}
+                     "cloud_init":{"user":"ubuntu","password_hash":"${'$'}6${'$'}examplesalt0${'$'}2JfM0Ti.cvqr0bvAF6JTKw/umeKwk/d/Uv0fdIgBrV3HbBIBe0ciYjL7ka3fdoccr02qCQWzCTTyogwoLOoED0","hostname":"web"}}
                     """.trimIndent(),
                     true,
                 ),
@@ -122,7 +127,7 @@ class HttpVmInfraClientTest {
                 withSuccess(
                     """
                     {"id":"$VM_ID","node":"node-a","vmid":101,"power":"stopped","vcpu":2,"memory_mb":4096,
-                     "ssd_gb":20,"observed_at":"2026-11-14T09:00:05Z","extra":"무시"}
+                     "ssd_gb":20,"lock":"clone","provisioned":false,"observed_at":"2026-11-14T09:00:05Z","extra":"무시"}
                     """.trimIndent(),
                     MediaType.APPLICATION_JSON,
                 ),
@@ -131,7 +136,7 @@ class HttpVmInfraClientTest {
         val state = client.getVm(VM_ID)
 
         assertEquals(
-            InfraVmState(VM_ID, "node-a", 101, VmPower.STOPPED, 2, 4096, 20, Instant.parse("2026-11-14T09:00:05Z")),
+            InfraVmState(VM_ID, "node-a", 101, VmPower.STOPPED, 2, 4096, 20, "clone", false, Instant.parse("2026-11-14T09:00:05Z")),
             state,
         )
     }
@@ -167,11 +172,14 @@ class HttpVmInfraClientTest {
     }
 
     @Test
-    fun `요청의 toString에 초기 비밀번호가 나오지 않는다`() {
-        assertFalse(request.toString().contains("example-password-1"))
+    fun `요청의 toString에 초기 비밀번호 해시가 나오지 않는다`() {
+        assertFalse(request.toString().contains("examplesalt0"))
     }
 
     private companion object {
+        // Contracts-V2 openapi/internal.yaml 예시의 SHA-512 crypt 값 (문서용 평문 example-password-1)
+        const val PASSWORD_HASH =
+            "\$6\$examplesalt0\$2JfM0Ti.cvqr0bvAF6JTKw/umeKwk/d/Uv0fdIgBrV3HbBIBe0ciYjL7ka3fdoccr02qCQWzCTTyogwoLOoED0"
         const val VM_ID = "vm-k3m9x2p7q4ta"
         const val OPERATION_ID = "op-7w8k9q0p1a2s"
     }

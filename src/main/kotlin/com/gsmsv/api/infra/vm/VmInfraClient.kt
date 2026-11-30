@@ -8,7 +8,7 @@ import java.time.Instant
 /**
  * Go VM 내부 API 클라이언트 (Internal 13.1 VM 만들기, 13.2 VM 지우기, VM 실제 상태).
  *
- * **(미정)** 칸 이름은 열린 Contracts-V2 PR #28을 따른다. 병합 때 바뀌면 맞춘다.
+ * 칸 이름은 Contracts-V2 `openapi/internal.yaml`(PR #28)을 따른다.
  * 전원(13.3)·사양(13.4)·스냅샷(13.5)은 명세가 생기면 이 인터페이스에 더한다.
  *
  * 노드 선택과 VM 번호(`vmid`) 후보는 Server가 정해 넘긴다 (경계 4장 레드라인). 클론 대기 줄은 Infra가 맡는다.
@@ -51,10 +51,13 @@ data class InfraVmCreateRequest(
     @param:JsonProperty("cloud_init") val cloudInit: InfraVmCloudInit,
 )
 
-/** 첫 부팅 때 cloud-init이 넣을 값. [password]는 평문이라 로그에 남기지 않는다 */
+/**
+ * 첫 부팅 때 cloud-init이 넣을 값. [passwordHash]는 초기 비밀번호의 SHA-512 crypt(`$6$`) 해시다.
+ * 평문은 Server 밖으로 내보내지 않는다. 해시도 비밀값으로 다뤄 로그에 남기지 않는다
+ */
 data class InfraVmCloudInit(
     @param:JsonProperty("user") val user: String,
-    @param:JsonProperty("password") val password: String,
+    @param:JsonProperty("password_hash") val passwordHash: String,
     @param:JsonProperty("hostname") val hostname: String,
 ) {
     override fun toString(): String = "InfraVmCloudInit(user=$user, hostname=$hostname)"
@@ -70,5 +73,9 @@ data class InfraVmState(
     @param:JsonProperty("vcpu") val vcpu: Int,
     @param:JsonProperty("memory_mb") val memoryMb: Int,
     @param:JsonProperty("ssd_gb") val ssdGb: Int,
+    /** Proxmox가 그 VM에 건 잠금(예 `clone`). 없으면 null이다. 있으면 Proxmox가 아직 다루는 중이라 잠시 뒤 다시 묻는다 */
+    @param:JsonProperty("lock") val lock: String?,
+    /** Infra가 만들기를 끝까지 마쳤다는 표시를 남겼는지. 잠금 없이 false면 만들다 만 VM이다 */
+    @param:JsonProperty("provisioned") val provisioned: Boolean,
     @param:JsonProperty("observed_at") val observedAt: Instant,
 )
