@@ -4,6 +4,7 @@ import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.Authenticated
 import com.gsmsv.api.global.authorization.RequirePermission
 import com.gsmsv.api.global.authorization.TeamLoader
+import com.gsmsv.api.global.idempotency.Idempotent
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.CurrentUser
 import com.gsmsv.api.operation.dto.OperationAcceptedResponse
@@ -28,6 +29,7 @@ class VmCreateController(
 ) {
     /** 4.3 개인 VM 만들기. 본인 앞으로만 만들므로 로더가 없다 */
     @Authenticated
+    @Idempotent
     @PostMapping("/api/v2/vms")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun createPersonalVm(
@@ -37,6 +39,7 @@ class VmCreateController(
 
     /** 4.4 팀 VM 만들기. 팀장·DevOps·관리자. 승인되지 않은 팀은 로더가 403 `TEAM_NOT_APPROVED`로 막는다 */
     @RequirePermission(Action.CREATE)
+    @Idempotent
     @PostMapping("/api/v2/teams/{team_id}/vms")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun createTeamVm(
