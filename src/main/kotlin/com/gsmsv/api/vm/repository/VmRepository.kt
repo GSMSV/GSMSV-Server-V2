@@ -32,6 +32,28 @@ interface VmRepository : JpaRepository<Vm, String> {
         @Param("statuses") statuses: Collection<VmStatus>,
     ): VmSpecSum
 
+    /** 새 VM의 번호를 고를 때 쓴다. 지워지지 않은 VM의 번호만 읽는다 */
+    @Query("select v.vmid from Vm v where v.deletedAt is null and v.vmid is not null")
+    fun findUsedVmids(): List<Int>
+
+    /** 새 VM의 내부 IP를 고를 때 쓴다. 지워지지 않은 VM의 내부 IP만 읽는다 */
+    @Query("select v.internalIp from Vm v where v.deletedAt is null and v.internalIp is not null")
+    fun findUsedInternalIps(): List<String>
+
+    /** 노드별로 [statuses] 상태인 VM의 사양 합계. 아직 Proxmox 집계에 잡히지 않았을 수 있는 VM을 노드 여유에서 뺄 때 쓴다 */
+    @Query(
+        """
+        select new com.gsmsv.api.vm.repository.VmNodeSpecSum(
+            v.node, coalesce(sum(v.vcpu), 0), coalesce(sum(v.ramGb), 0), coalesce(sum(v.ssdGb), 0))
+        from Vm v
+        where v.node is not null and v.status in :statuses
+        group by v.node
+        """,
+    )
+    fun sumSpecByNode(
+        @Param("statuses") statuses: Collection<VmStatus>,
+    ): List<VmNodeSpecSum>
+
     /** 선언형 네트워크 상태를 만들 때 쓴다. 자원 객체가 아니라 id와 내부 IP만 읽는다 */
     @Query(
         """
@@ -51,6 +73,13 @@ data class VmInternalIp(
 )
 
 data class VmSpecSum(
+    val vcpu: Long,
+    val ramGb: Long,
+    val ssdGb: Long,
+)
+
+data class VmNodeSpecSum(
+    val node: String,
     val vcpu: Long,
     val ramGb: Long,
     val ssdGb: Long,

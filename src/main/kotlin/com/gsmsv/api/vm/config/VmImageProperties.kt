@@ -35,5 +35,7 @@ data class VmImageProperties(
         @field:Positive val minSsdGib: Int,
         /** 템플릿 디스크 크기(GiB). Infra가 정하는 값이고, 모르면 비워 둔다 */
         @field:Positive val templateDiskGib: Int? = null,
+        /** cloud-init이 만들 접속 계정 이름. 그 운영체제 클라우드 이미지의 기본 계정 이름을 쓴다 */
+        @field:Pattern(regexp = "^[a-z_][a-z0-9_-]{0,31}$") val initialUser: String = "ubuntu",
     )
 }

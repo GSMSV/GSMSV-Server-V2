@@ -7,4 +7,6 @@ data class VmImage(
     val minVcpu: Int,
     val minRamGib: Int,
     val minSsdGib: Int,
+    /** cloud-init이 만들 접속 계정 이름 */
+    val initialUser: String = "ubuntu",
 )
