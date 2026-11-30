@@ -15,6 +15,7 @@ sealed interface ClaimResult {
     /** 처음 온 요청이다. 처리한 뒤 [IdempotencyService.complete] 또는 [IdempotencyService.release]를 부른다 */
     data class Claimed(
         val claimToken: String,
+        val requestHash: String,
     ) : ClaimResult
 
     /** 같은 요청을 이미 처리했다. 저장한 응답을 그대로 돌려준다 */
@@ -49,7 +50,7 @@ class IdempotencyService(
         repeat(CLAIM_ATTEMPTS) {
             val now = clock.instant()
             val token = UUID.randomUUID().toString()
-            if (repository.tryClaim(userId, key, requestHash, token, now, now.plus(LEASE))) return ClaimResult.Claimed(token)
+            if (repository.tryClaim(userId, key, requestHash, token, now, now.plus(LEASE))) return ClaimResult.Claimed(token, requestHash)
 
             val existing = repository.find(userId, key, now) ?: return@repeat
             return when {
@@ -67,8 +68,10 @@ class IdempotencyService(
         claim: ClaimResult.Claimed,
         response: StoredResponse,
     ) {
-        val saved = repository.complete(userId, key, claim.claimToken, response, clock.instant().plus(TTL))
-        if (!saved) log.warn { "처리 시간이 점유 시간을 넘겨 멱등 키 응답을 저장하지 못했습니다. user_id=$userId" }
+        val now = clock.instant()
+        val saved = repository.complete(userId, key, claim.claimToken, claim.requestHash, response, now, now.plus(TTL))
+        // 점유 시간이 지나 다른 요청이 키를 가져간 경우다. 그 요청이 이미 같은 처리를 하고 있어 되돌릴 수 없다
+        if (!saved) log.warn { "처리 시간이 점유 시간을 넘겨 다른 요청이 멱등 키를 가져갔습니다. user_id=$userId" }
     }
 
     fun release(

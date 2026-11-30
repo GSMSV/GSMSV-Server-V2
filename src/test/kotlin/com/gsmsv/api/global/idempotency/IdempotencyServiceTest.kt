@@ -67,16 +67,16 @@ class IdempotencyServiceTest {
 
     @Test
     fun `응답은 24시간 동안 보관한다`() {
-        val claim = ClaimResult.Claimed("token")
+        val claim = ClaimResult.Claimed("token", "hash")
 
         service.complete("user-1", "key", claim, stored)
 
-        verify { repository.complete("user-1", "key", "token", stored, now.plus(IdempotencyService.TTL)) }
+        verify { repository.complete("user-1", "key", "token", "hash", stored, now, now.plus(IdempotencyService.TTL)) }
     }
 
     @Test
     fun `점유를 풀면 점유한 토큰의 행만 지운다`() {
-        service.release("user-1", "key", ClaimResult.Claimed("token"))
+        service.release("user-1", "key", ClaimResult.Claimed("token", "hash"))
 
         verify { repository.release("user-1", "key", "token") }
     }

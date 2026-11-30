@@ -71,7 +71,7 @@ class IdempotencyKeyRepositoryTest
         @Test
         fun `저장한 응답을 그대로 꺼낸다`() {
             claim("t1")
-            assertTrue(repository.complete(userId, "key", "t1", response, now.plusSeconds(86_400)))
+            assertTrue(repository.complete(userId, "key", "t1", "hash", response, now, now.plusSeconds(86_400)))
 
             val stored = assertNotNull(repository.find(userId, "key", now.plusSeconds(3_600))?.response)
             assertEquals(201, stored.status)
@@ -85,9 +85,18 @@ class IdempotencyKeyRepositoryTest
             claim("t1")
 
             assertTrue(claim("t2", at = now.plusSeconds(300), hash = "other"))
-            assertFalse(repository.complete(userId, "key", "t1", response, now.plusSeconds(86_400)))
+            assertFalse(repository.complete(userId, "key", "t1", "hash", response, now, now.plusSeconds(86_400)))
             repository.release(userId, "key", "t1")
             assertEquals("other", repository.find(userId, "key", now.plusSeconds(300))?.requestHash)
+        }
+
+        @Test
+        fun `점유 시간이 지나 정리된 키도 처리가 끝나면 응답을 저장한다`() {
+            claim("t1")
+            repository.deleteExpired(now.plusSeconds(300))
+
+            assertTrue(repository.complete(userId, "key", "t1", "hash", response, now.plusSeconds(400), now.plusSeconds(86_400)))
+            assertNotNull(repository.find(userId, "key", now.plusSeconds(400))?.response)
         }
 
         @Test
@@ -102,7 +111,7 @@ class IdempotencyKeyRepositoryTest
         @Test
         fun `응답을 저장한 키는 풀리지 않는다`() {
             claim("t1")
-            repository.complete(userId, "key", "t1", response, now.plusSeconds(86_400))
+            repository.complete(userId, "key", "t1", "hash", response, now, now.plusSeconds(86_400))
             repository.release(userId, "key", "t1")
 
             assertNotNull(repository.find(userId, "key", now)?.response)
@@ -111,7 +120,7 @@ class IdempotencyKeyRepositoryTest
         @Test
         fun `만료된 키는 찾지 않고 정리한다`() {
             claim("t1")
-            repository.complete(userId, "key", "t1", response, now.plusSeconds(86_400))
+            repository.complete(userId, "key", "t1", "hash", response, now, now.plusSeconds(86_400))
 
             assertNull(repository.find(userId, "key", now.plusSeconds(86_400)))
             assertEquals(1, repository.deleteExpired(now.plusSeconds(86_400)))

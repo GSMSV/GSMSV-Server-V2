@@ -94,28 +94,43 @@ class IdempotencyKeyRepository(
                 utc(now),
             ).firstOrNull()
 
-    /** 점유한 행에 처음 응답을 저장한다. 점유를 잃었으면(다른 요청이 가져갔으면) 아무것도 바꾸지 않는다 */
+    /**
+     * 점유한 행에 처음 응답을 저장한다.
+     *
+     * 점유 시간이 지나 정리 작업이 행을 지웠으면 다시 넣는다. 다른 요청이 키를 가져갔으면 아무것도 바꾸지 않고 `false`
+     */
     fun complete(
         userId: String,
         key: String,
         claimToken: String,
+        requestHash: String,
         response: StoredResponse,
+        now: Instant,
         expiresAt: Instant,
     ): Boolean =
         jdbcTemplate.update(
             """
-            UPDATE idempotency_keys
-            SET status_code = ?, content_type = ?, location = ?, body = ?, expires_at = ?
-            WHERE user_id = ? AND idempotency_key = ? AND claim_token = ? AND status_code IS NULL
+            INSERT INTO idempotency_keys
+                (user_id, idempotency_key, request_hash, claim_token, status_code, content_type, location, body, expires_at, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (user_id, idempotency_key) DO UPDATE
+            SET status_code  = EXCLUDED.status_code,
+                content_type = EXCLUDED.content_type,
+                location     = EXCLUDED.location,
+                body         = EXCLUDED.body,
+                expires_at   = EXCLUDED.expires_at
+            WHERE idempotency_keys.claim_token = EXCLUDED.claim_token AND idempotency_keys.status_code IS NULL
             """.trimIndent(),
+            userId,
+            key,
+            requestHash,
+            claimToken,
             response.status,
             response.contentType,
             response.location,
             response.body,
             utc(expiresAt),
-            userId,
-            key,
-            claimToken,
+            utc(now),
         ) == 1
 
     /** 점유한 처리 중 행을 지워 같은 키로 다시 시도할 수 있게 한다 */

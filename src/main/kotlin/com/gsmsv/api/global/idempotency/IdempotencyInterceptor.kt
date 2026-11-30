@@ -35,8 +35,12 @@ class IdempotencyInterceptor(
         if (!VALID_KEY.matches(key)) {
             throw BusinessException(ErrorCode.INVALID_REQUEST, details = mapOf("header" to HEADER))
         }
+        // 큰 본문은 같은 요청인지 가릴 수 없다. 멱등을 기대한 요청을 그냥 처리하면 중복될 수 있어 거절한다
+        val body =
+            cachedRequest.body
+                ?: throw BusinessException(ErrorCode.INVALID_REQUEST, message = BODY_TOO_LARGE_MESSAGE)
 
-        return when (val result = service.claim(userId, key, requestHash(request, cachedRequest.body))) {
+        return when (val result = service.claim(userId, key, requestHash(request, body))) {
             is ClaimResult.Claimed -> {
                 request.setAttribute(CLAIM_ATTRIBUTE, ClaimedKey(userId, key, result))
                 true
@@ -105,6 +109,7 @@ class IdempotencyInterceptor(
         private val SUCCESS = 200..299
         private const val CLAIM_ATTRIBUTE = "com.gsmsv.api.idempotencyClaim"
         private const val IN_PROGRESS_MESSAGE = "같은 Idempotency-Key의 요청을 아직 처리하고 있습니다."
+        private const val BODY_TOO_LARGE_MESSAGE = "Idempotency-Key를 붙인 요청의 본문이 너무 큽니다."
 
         /** 메서드·경로·쿼리·본문이 모두 같아야 같은 요청이다 */
         internal fun requestHash(

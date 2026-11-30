@@ -21,6 +21,7 @@ import org.springframework.web.util.ContentCachingResponseWrapper
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IdempotencyInterceptorTest {
@@ -61,7 +62,7 @@ class IdempotencyInterceptorTest {
 
     @Test
     fun `처음 온 요청은 키를 점유하고 처리한다`() {
-        every { service.claim(any(), any(), any()) } returns ClaimResult.Claimed("token")
+        every { service.claim(any(), any(), any()) } returns ClaimResult.Claimed("token", "hash")
 
         assertTrue(interceptor.preHandle(request(), MockHttpServletResponse(), idempotentHandler))
         verify { service.claim("user-0123456789ab", "key-1", any()) }
@@ -123,7 +124,7 @@ class IdempotencyInterceptorTest {
 
     @Test
     fun `2xx로 끝나면 응답을 저장한다`() {
-        val claim = ClaimResult.Claimed("token")
+        val claim = ClaimResult.Claimed("token", "hash")
         every { service.claim(any(), any(), any()) } returns claim
         val request = request()
         val response = ContentCachingResponseWrapper(MockHttpServletResponse())
@@ -142,7 +143,7 @@ class IdempotencyInterceptorTest {
 
     @Test
     fun `오류로 끝나면 응답을 저장하지 않고 점유를 푼다`() {
-        val claim = ClaimResult.Claimed("token")
+        val claim = ClaimResult.Claimed("token", "hash")
         every { service.claim(any(), any(), any()) } returns claim
         val request = request()
         val response = ContentCachingResponseWrapper(MockHttpServletResponse())
@@ -157,12 +158,34 @@ class IdempotencyInterceptorTest {
 
     @Test
     fun `본문이나 경로가 다르면 요청 해시가 다르다`() {
-        val base = IdempotencyInterceptor.requestHash(request(), request().body)
+        val base = IdempotencyInterceptor.requestHash(request(), request().body!!)
 
-        assertEquals(base, IdempotencyInterceptor.requestHash(request(), request().body))
-        assertNotEquals(base, IdempotencyInterceptor.requestHash(request(), request(body = """{"name":"다른 앱"}""").body))
+        assertEquals(base, IdempotencyInterceptor.requestHash(request(), request().body!!))
+        assertNotEquals(base, IdempotencyInterceptor.requestHash(request(), request(body = """{"name":"다른 앱"}""").body!!))
         val otherPath = request(path = "/api/v2/teams/team-1/apps")
-        assertNotEquals(base, IdempotencyInterceptor.requestHash(otherPath, otherPath.body))
+        assertNotEquals(base, IdempotencyInterceptor.requestHash(otherPath, otherPath.body!!))
+    }
+
+    @Test
+    fun `본문이 상한을 넘으면 INVALID_REQUEST로 거절하고 키를 점유하지 않는다`() {
+        val big = "a".repeat(CachedBodyRequest.MAX_BODY_BYTES + 1)
+
+        val error =
+            assertThrows<BusinessException> {
+                interceptor.preHandle(request(body = big), MockHttpServletResponse(), idempotentHandler)
+            }
+
+        assertEquals(ErrorCode.INVALID_REQUEST, error.errorCode)
+        verify(exactly = 0) { service.claim(any(), any(), any()) }
+    }
+
+    @Test
+    fun `상한을 넘는 본문은 버퍼링하지 않고 원래 본문을 그대로 넘긴다`() {
+        val big = "a".repeat(CachedBodyRequest.MAX_BODY_BYTES + 10)
+        val request = request(body = big)
+
+        assertNull(request.body)
+        assertEquals(big, String(request.inputStream.readAllBytes()))
     }
 
     @Test
