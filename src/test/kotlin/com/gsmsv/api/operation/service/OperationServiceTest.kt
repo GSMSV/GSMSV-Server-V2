@@ -39,6 +39,20 @@ class OperationServiceTest {
 
     private val vm = Target("vm-k3m9x2p7q4ta", Owner.Team(TEAM))
 
+    @Test
+    fun `로컬 앱 삭제 작업을 조회하고 완료한다`() {
+        val operation = Operation(OPERATION_ID, OperationType.APP_DELETE, "grn:$TEAM:app-5r8t2y6w3kqm", Owner.Team(TEAM), ME, now)
+        every { repository.findAllByTypeAndFinishedAtIsNullAndJobIdIsNull(OperationType.APP_DELETE) } returns listOf(operation)
+        every { repository.findById(OPERATION_ID) } returns Optional.of(operation)
+
+        assertEquals(listOf(operation), service.pendingLocal(OperationType.APP_DELETE))
+        service.completeLocal(OPERATION_ID)
+
+        assertEquals(OperationStatus.SUCCEEDED, operation.status)
+        assertEquals(OperationStage.RUNNING, operation.stage)
+        assertEquals(now, operation.finishedAt)
+    }
+
     private fun stored(): Operation {
         val operation = Operation(OPERATION_ID, OperationType.VM_CREATE, "grn:$TEAM:vm-k3m9x2p7q4ta", Owner.Team(TEAM), ME, now)
         operation.attachJob(JOB_ID, now)

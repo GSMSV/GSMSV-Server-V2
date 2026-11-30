@@ -58,6 +58,16 @@ class OperationService(
         find(operationId).attachJob(jobId, clock.instant())
     }
 
+    @Transactional(readOnly = true)
+    fun pendingLocal(type: OperationType): List<Operation> = operationRepository.findAllByTypeAndFinishedAtIsNullAndJobIdIsNull(type)
+
+    @Transactional
+    fun completeLocal(operationId: String) {
+        val operation = find(operationId)
+        check(operation.type == OperationType.APP_DELETE && operation.jobId == null) { "로컬 삭제 작업이 아닙니다." }
+        report(operation, OperationStatus.SUCCEEDED, OperationStage.RUNNING, 0, null)
+    }
+
     /**
      * Infra 작업 상태를 operation에 옮겨 적는다. 바뀐 것이 없거나 이미 끝난 operation이면 아무 일도 하지 않는다.
      * 끝난 상태가 되면 [OperationCompletionHandler]를 부른다.
