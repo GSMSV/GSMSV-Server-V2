@@ -69,6 +69,7 @@ class SecurityConfig : WebMvcConfigurer {
                 "/api/v2/auth/logout",
                 "/api/v2/users/me/connections/github/callback",
                 "/api/v2/users/me/connections/discord/callback",
+                "/api/v2/webhooks/github",
             )
     }
 }

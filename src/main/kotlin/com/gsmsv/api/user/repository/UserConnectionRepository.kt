@@ -9,6 +9,11 @@ import org.springframework.data.repository.query.Param
 import java.time.Instant
 
 interface UserConnectionRepository : JpaRepository<UserConnection, Long> {
+    fun findByProviderAndExternalUserId(
+        provider: ConnectionProvider,
+        externalUserId: String,
+    ): UserConnection?
+
     fun existsByUserIdAndProvider(
         userId: String,
         provider: ConnectionProvider,

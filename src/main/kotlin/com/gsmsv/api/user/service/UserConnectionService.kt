@@ -18,6 +18,7 @@ class UserConnectionService(
     private val connectionRepository: UserConnectionRepository,
     private val writer: UserConnectionWriter,
     private val frontendUrl: AuthProperties,
+    private val userService: UserService,
 ) : UserConnectionReader {
     @Transactional
     fun startAuthorization(
@@ -70,6 +71,21 @@ class UserConnectionService(
         userId: String,
         provider: ConnectionProvider,
     ): Boolean = connectionRepository.existsByUserIdAndProvider(userId, provider)
+
+    @Transactional(readOnly = true)
+    fun findUserIdByExternalId(
+        provider: ConnectionProvider,
+        externalUserId: String,
+    ): String? = connectionRepository.findByProviderAndExternalUserId(provider, externalUserId)?.userId
+
+    @Transactional(readOnly = true)
+    fun findActorByExternalId(
+        provider: ConnectionProvider,
+        externalUserId: String,
+    ) = connectionRepository
+        .findByProviderAndExternalUserId(provider, externalUserId)
+        ?.userId
+        ?.let(userService::findAuthorizationActorById)
 
     private fun clientFor(provider: ConnectionProvider): OAuthProviderClient =
         clients.singleOrNull { it.provider == provider } ?: throw BusinessException(ErrorCode.INTERNAL)

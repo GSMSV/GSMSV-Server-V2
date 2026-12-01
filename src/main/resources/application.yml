@@ -38,6 +38,9 @@ gsmsv:
       reserved: []
   auth:
     frontend-url: ${AUTH_FRONTEND_URL:}
+  github-webhook:
+    secret: ${GITHUB_WEBHOOK_SECRET:}
+    previous-secret: ${GITHUB_WEBHOOK_PREVIOUS_SECRET:}
   user:
     connections:
       # OAuth 등록 정보는 환경 변수로만 받는다. 비어 있으면 해당 연결 API가 사용할 수 없다

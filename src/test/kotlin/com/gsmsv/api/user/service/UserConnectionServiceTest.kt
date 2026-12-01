@@ -24,7 +24,7 @@ class UserConnectionServiceTest {
     private val github = mockk<OAuthProviderClient>()
     private val discord = mockk<OAuthProviderClient>()
     private val service =
-        UserConnectionService(listOf(github, discord), stateService, repository, writer, AuthProperties("https://console.test"))
+        UserConnectionService(listOf(github, discord), stateService, repository, writer, AuthProperties("https://console.test"), mockk())
 
     init {
         every { github.provider } returns ConnectionProvider.GITHUB
