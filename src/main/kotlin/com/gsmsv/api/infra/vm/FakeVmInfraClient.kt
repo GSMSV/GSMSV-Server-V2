@@ -137,7 +137,7 @@ class FakeVmInfraClient(
         failure.get()?.let { throw it }
         accepted[idempotencyKey]?.let { return it }
         val state = vms[vmId] ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
-        if (request.ssdGb != null && request.ssdGb < state.ssdGb) throw BusinessException(ErrorCode.GATEWAY_SYNC_FAILED)
+        if (request.ssdGb != null && request.ssdGb < state.ssdGb) throw BusinessException(ErrorCode.DISK_SHRINK_NOT_ALLOWED)
 
         resizeCalls += ResizeCall(vmId, request, idempotencyKey)
         val cpuOrMemoryChanged =
