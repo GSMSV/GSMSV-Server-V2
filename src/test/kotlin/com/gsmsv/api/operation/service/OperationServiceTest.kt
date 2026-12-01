@@ -21,6 +21,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Optional
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -51,6 +52,23 @@ class OperationServiceTest {
         assertEquals(OperationStatus.SUCCEEDED, operation.status)
         assertEquals(OperationStage.RUNNING, operation.stage)
         assertEquals(now, operation.finishedAt)
+    }
+
+    @Test
+    fun `로컬 DB 삭제 작업도 완료할 수 있다`() {
+        val operation = Operation(OPERATION_ID, OperationType.DATABASE_DELETE, "grn:$TEAM:db-k3m9x2p7q4ta", Owner.Team(TEAM), ME, now)
+        every { repository.findById(OPERATION_ID) } returns Optional.of(operation)
+
+        service.completeLocal(OPERATION_ID)
+
+        assertEquals(OperationStatus.SUCCEEDED, operation.status)
+    }
+
+    @Test
+    fun `Infra 작업은 로컬 완료로 끝낼 수 없다`() {
+        stored()
+
+        assertFailsWith<IllegalStateException> { service.completeLocal(OPERATION_ID) }
     }
 
     private fun stored(): Operation {
