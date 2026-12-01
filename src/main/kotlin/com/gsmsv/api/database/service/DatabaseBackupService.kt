@@ -19,6 +19,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
 private val log = KotlinLogging.logger {}
@@ -70,8 +71,26 @@ class DatabaseBackupService(
             }
     }
 
-    /** 복원하기 직전 상태를 남기는 백업 (7.12) */
-    fun createPreRestoreBackup(database: Database): DatabaseBackup = createBackup(database.id, DatabaseBackupKind.PRE_RESTORE)
+    /**
+     * 복원하기 직전 상태를 [backupId]로 남긴다 (7.12). [backupId]는 복원 요청을 받을 때 정해 202 응답에 실은 값이다.
+     *
+     * 이전 시도가 이 백업을 남긴 뒤 끊겼으면 다시 덤프하지 않는다. 그 사이 데이터가 일부 덮어써졌을 수 있어서다.
+     */
+    fun createPreRestoreBackup(
+        database: Database,
+        backupId: String,
+    ) {
+        if (backupRepository.existsById(backupId)) return
+        createBackup(database.id, DatabaseBackupKind.PRE_RESTORE, backupId)
+    }
+
+    /** [backup] 파일로 그 DB의 database를 덮어쓴다 (7.12). 부르는 쪽이 복원 직전 백업을 먼저 남긴다 */
+    @Transactional(readOnly = true)
+    fun restore(backup: DatabaseBackup) {
+        storage.read(backup.storageKey).use { input ->
+            GZIPInputStream(input).use { dumper.restore(backup.databaseId, it) }
+        }
+    }
 
     /** 보관 기간이 지난 백업의 파일과 기록을 지운다. 삭제된 DB의 백업은 삭제 뒤 보관 기간까지 남긴다. 지운 수를 돌려준다 */
     fun deleteExpired(): Int {
@@ -91,8 +110,8 @@ class DatabaseBackupService(
     private fun createBackup(
         databaseId: String,
         kind: DatabaseBackupKind,
+        id: String = IdGenerator.subResourceId(SubResourceType.BACKUP),
     ): DatabaseBackup {
-        val id = IdGenerator.subResourceId(SubResourceType.BACKUP)
         val key = "$id.sql.gz"
         val size =
             storage.write(key) { out ->

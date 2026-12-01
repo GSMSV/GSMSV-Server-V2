@@ -132,6 +132,27 @@ class DatabaseTest {
         assertFailsWith<IllegalArgumentException> { database.changePassword(" ") }
     }
 
+    @Test
+    fun `사용 중인 DB만 복원을 시작하고 끝나면 사용 중으로 돌아간다`() {
+        val database = newDatabase()
+        assertFailsWith<IllegalStateException> { database.startRestoring(PRE_RESTORE_ID) }
+        database.markActive()
+
+        database.startRestoring(PRE_RESTORE_ID)
+
+        assertEquals(DatabaseStatus.RESTORING, database.status)
+        assertEquals(PRE_RESTORE_ID, database.restorePreBackupId)
+        // 복원 중에는 다시 복원하거나 삭제를 시작할 수 없다
+        assertFailsWith<IllegalStateException> { database.startRestoring(PRE_RESTORE_ID) }
+        assertEquals(false, database.canStartDeleting)
+
+        database.finishRestoring()
+
+        assertEquals(DatabaseStatus.ACTIVE, database.status)
+        assertEquals(null, database.restorePreBackupId)
+        assertFailsWith<IllegalStateException> { database.finishRestoring() }
+    }
+
     private fun newDatabase(owner: Owner = Owner.User(USER_ID)) =
         Database.create(
             id = DB_ID,
@@ -146,6 +167,7 @@ class DatabaseTest {
         private const val DB_ID = "db-k3m9x2p7q4ta"
         private const val USER_ID = "user-a1b2c3d4e5f6"
         private const val TEAM_ID = "team-c3d4e5f6g7h8"
+        private const val PRE_RESTORE_ID = "backup-pre12345"
         private val EXPIRES_AT = Instant.parse("2026-12-01T00:00:00Z")
     }
 }

@@ -133,6 +133,20 @@ class DatabaseCredentialServiceTest {
     }
 
     @Test
+    fun `복원 중인 DB도 교체할 수 있다`() {
+        val database =
+            activeDatabase().apply {
+                changePassword(cipher.encrypt("old-password"))
+                startRestoring("backup-pre12345")
+            }
+        provisioner.create(DB_ID, "OldPassword0123456789", Database.DEFAULT_MAX_CONNECTIONS)
+
+        val response = service.rotate(actor, database)
+
+        assertEquals(response.password, provisioner.account(DB_ID)?.password)
+    }
+
+    @Test
     fun `만드는 중인 DB는 교체할 수 없다`() {
         val database = newDatabase()
 
