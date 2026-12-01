@@ -39,6 +39,33 @@ class LoginStateService(
         return state
     }
 
+    /** 연결 callback에서 쓸 1회용 state를 요청 사용자에 묶어 저장한다. */
+    @Transactional
+    fun issueConnectionState(
+        userId: String,
+        provider: String,
+        requestFactory: (String) -> String,
+    ): String {
+        val state = randomValue()
+        val authorizationUri = requestFactory(state)
+        val now = clock.instant()
+        repository.saveState(sha256(state), "/", "", userId, provider, now, now.plus(STATE_TTL))
+        return authorizationUri
+    }
+
+    /** 연결 callback의 state를 소모하고 요청자를 돌려준다. */
+    @Transactional
+    fun consumeConnectionState(
+        state: String,
+        provider: String,
+    ): String {
+        val savedState = repository.consumeState(sha256(state), clock.instant())
+        if (savedState?.userId == null || savedState.connectionProvider != provider) {
+            throw BusinessException(ErrorCode.OAUTH_STATE_INVALID)
+        }
+        return savedState.userId
+    }
+
     /** PKCE verifier를 발급한 인가 요청과 함께 state를 저장하고 인가 URI를 돌려준다. */
     @Transactional
     fun createAuthorizationRequest(

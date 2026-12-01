@@ -18,7 +18,9 @@ enum class ErrorCode(
     NOT_ENROLLED(HttpStatus.FORBIDDEN, "재학생만 로그인할 수 있습니다."),
     ACCOUNT_INACTIVE(HttpStatus.FORBIDDEN, "비활성화된 계정입니다."),
     OAUTH_STATE_INVALID(HttpStatus.BAD_REQUEST, "로그인 요청을 확인하지 못했습니다. 다시 시도해 주세요."),
-    OAUTH_EXCHANGE_FAILED(HttpStatus.BAD_REQUEST, "DataGSM 인증을 확인하지 못했습니다."),
+    OAUTH_EXCHANGE_FAILED(HttpStatus.BAD_REQUEST, "외부 계정 인증을 확인하지 못했습니다."),
+    ALREADY_LINKED(HttpStatus.CONFLICT, "이미 다른 계정에 연결된 외부 계정입니다."),
+    CONNECTION_EXISTS(HttpStatus.CONFLICT, "이미 연결된 계정입니다."),
     CONFIRMATION_MISMATCH(HttpStatus.BAD_REQUEST, "확인 값이 대상과 다릅니다."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "이 동작을 할 권한이 없습니다."),
@@ -30,6 +32,7 @@ enum class ErrorCode(
     TEAM_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인되지 않은 팀은 이 동작을 할 수 없습니다."),
     INVITATION_EMAIL_MISMATCH(HttpStatus.FORBIDDEN, "초대 대상 이메일과 로그인한 계정이 다릅니다."),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "자원을 찾을 수 없습니다."),
+    NOT_FOUND(HttpStatus.NOT_FOUND, "연결을 찾을 수 없습니다."),
     GONE(HttpStatus.GONE, "초대가 만료되었거나 더 이상 유효하지 않습니다."),
     VM_NO_INTERNAL_IP(HttpStatus.CONFLICT, "VM에 내부 IP가 아직 없습니다."),
 

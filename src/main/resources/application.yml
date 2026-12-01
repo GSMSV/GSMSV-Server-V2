@@ -39,6 +39,16 @@ gsmsv:
   auth:
     frontend-url: ${AUTH_FRONTEND_URL:}
   user:
+    connections:
+      # OAuth 등록 정보는 환경 변수로만 받는다. 비어 있으면 해당 연결 API가 사용할 수 없다
+      github:
+        client-id: ${GITHUB_CLIENT_ID:}
+        client-secret: ${GITHUB_CLIENT_SECRET:}
+        redirect-uri: ${GITHUB_REDIRECT_URI:}
+      discord:
+        client-id: ${DISCORD_CLIENT_ID:}
+        client-secret: ${DISCORD_CLIENT_SECRET:}
+        redirect-uri: ${DISCORD_REDIRECT_URI:}
     profile-image:
       storage-dir: ${PROFILE_IMAGE_STORAGE_DIR:./data/profile-images}
       max-file-size: 2MB

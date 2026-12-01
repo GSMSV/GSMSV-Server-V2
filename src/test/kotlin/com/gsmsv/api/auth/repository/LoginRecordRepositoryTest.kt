@@ -43,6 +43,18 @@ class LoginRecordRepositoryTest
         }
 
         @Test
+        fun `계정 연결 state는 요청 사용자와 provider를 보관하고 한 번만 소모한다`() {
+            userRepository.saveAndFlush(user("user-0123456789ab"))
+            repository.saveState("connection-state", "/", "", "user-0123456789ab", "GITHUB", now, now.plusSeconds(300))
+
+            val state = repository.consumeState("connection-state", now)
+
+            assertEquals("user-0123456789ab", state?.userId)
+            assertEquals("GITHUB", state?.connectionProvider)
+            assertNull(repository.consumeState("connection-state", now))
+        }
+
+        @Test
         fun `state는 한 번만 소모된다`() {
             repository.saveState("hash-1", "/teams", "pkce-verifier", now, now.plusSeconds(300))
 

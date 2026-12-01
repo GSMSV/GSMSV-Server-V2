@@ -26,6 +26,8 @@ enum class AuditEventType {
 
     /** VM 사양 변경을 맡겼다 */
     VM_RESIZE,
+    USER_CONNECTION_CREATE,
+    USER_CONNECTION_DELETE,
     VM_DELETE,
     ;
 
