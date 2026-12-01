@@ -114,6 +114,7 @@ class TeamMemberService(
                 teamMemberRepository::findByIdAndTeamId,
                 TeamMember::userId,
             )
+        if (member.role == TeamRole.LEADER) throw BusinessException(ErrorCode.CANNOT_REMOVE_LEADER)
         member.changeRole(targetRole)
         auditRecorder.record(
             actor,

@@ -116,6 +116,30 @@ class TeamMemberServiceTest {
     }
 
     @Test
+    fun `팀장 역할은 역할 변경 API로 바꿀 수 없다`() {
+        val leader = TeamMember("mbr-b2c3d4e5f6g7", team.id, actor.userId, TeamRole.LEADER)
+        every {
+            teamLoader.loadForRoleChange<Team, TeamMember>(
+                actor,
+                team.id,
+                Action.REVOKE_DEVOPS,
+                Action.REVOKE_DEVOPS,
+                teamService,
+                leader.id,
+                any(),
+                any(),
+                any(),
+            )
+        } returns (team to leader)
+
+        val exception = assertFailsWith<BusinessException> { service.changeRole(actor, team.id, leader.id, "member") }
+
+        assertEquals(ErrorCode.CANNOT_REMOVE_LEADER, exception.errorCode)
+        assertEquals(TeamRole.LEADER, leader.role)
+        verify(exactly = 0) { auditRecorder.record(any(), any(), any(), any()) }
+    }
+
+    @Test
     fun `팀장이 이전하면 본인 역할은 member가 된다`() {
         val leader = TeamMember("mbr-b2c3d4e5f6g7", team.id, actor.userId, TeamRole.LEADER)
         val nextLeader = TeamMember("mbr-d4e5f6g7h8j9", team.id, "user-e5f6g7h8j9k2", TeamRole.DEVOPS)
