@@ -77,9 +77,13 @@ class TeamMemberService(
 
         if (member.role == TeamRole.LEADER) {
             val devops = remainingMembers.filter { it.role == TeamRole.DEVOPS }
-            (devops.ifEmpty { remainingMembers }).random().changeRole(TeamRole.LEADER)
+            val successor = (devops.ifEmpty { remainingMembers }).random()
+            teamMemberRepository.delete(member)
+            teamMemberRepository.flush()
+            successor.changeRole(TeamRole.LEADER)
+        } else {
+            teamMemberRepository.delete(member)
         }
-        teamMemberRepository.delete(member)
     }
 
     @Transactional
@@ -138,8 +142,9 @@ class TeamMemberService(
             )
         }
 
-        nextLeader.changeRole(TeamRole.LEADER)
         currentLeader.changeRole(TeamRole.MEMBER)
+        teamMemberRepository.flush()
+        nextLeader.changeRole(TeamRole.LEADER)
         auditRecorder.record(
             actor,
             AuditEventType.TEAM_LEADER_TRANSFERRED,

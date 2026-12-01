@@ -77,11 +77,16 @@ class TeamMemberServiceTest {
         every { teamLoader.load(actor, team.id, Action.LEAVE_TEAM, teamService) } returns team
         every { memberRepository.findByTeamIdAndUserId(team.id, actor.userId) } returns leader
         every { memberRepository.findAllByTeamId(team.id) } returns listOf(leader, devops)
+        every { memberRepository.flush() } answers {
+            assertEquals(TeamRole.LEADER, leader.role)
+            assertEquals(TeamRole.DEVOPS, devops.role)
+        }
 
         service.leaveTeam(actor, team.id)
 
         assertEquals(TeamRole.LEADER, devops.role)
         verify { memberRepository.delete(leader) }
+        verify { memberRepository.flush() }
     }
 
     @Test
@@ -118,6 +123,10 @@ class TeamMemberServiceTest {
         every { memberRepository.findAllByTeamId(team.id) } returns listOf(leader, nextLeader)
         every { memberRepository.findByIdAndTeamId(nextLeader.id, team.id) } returns nextLeader
         every { memberRepository.findByTeamIdAndUserId(team.id, actor.userId) } returns leader
+        every { memberRepository.flush() } answers {
+            assertEquals(TeamRole.MEMBER, leader.role)
+            assertEquals(TeamRole.DEVOPS, nextLeader.role)
+        }
 
         val response = service.transferLeader(actor, team.id, nextLeader.id)
 
@@ -125,6 +134,7 @@ class TeamMemberServiceTest {
         assertEquals("member", response.myRole)
         assertEquals(TeamRole.MEMBER, leader.role)
         assertEquals(TeamRole.LEADER, nextLeader.role)
+        verify { memberRepository.flush() }
         verify {
             auditRecorder.record(actor, AuditEventType.TEAM_LEADER_TRANSFERRED, team.id, mapOf("member_id" to nextLeader.id))
         }
