@@ -7,6 +7,7 @@ import com.gsmsv.api.auth.repository.LoginRecordRepository
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -54,7 +55,7 @@ class LoginStateService(
     }
 
     /** 연결 callback의 state를 소모하고 요청자를 돌려준다. */
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     fun consumeConnectionState(
         state: String,
         provider: String,
