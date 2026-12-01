@@ -8,24 +8,40 @@ import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.OwnerResponse
+import com.gsmsv.api.operation.dto.OperationAcceptedResponse
+import com.gsmsv.api.operation.dto.OperationRefResponse
 import com.gsmsv.api.support.ApiWebMvcTest
 import com.gsmsv.api.support.TestTokens
 import com.gsmsv.api.support.bearer
 import com.gsmsv.api.vm.domain.Vm
+import com.gsmsv.api.vm.domain.VmPowerAction
+import com.gsmsv.api.vm.dto.CreatedVmResource
+import com.gsmsv.api.vm.dto.ExtendVmResponse
+import com.gsmsv.api.vm.dto.ResizeVmRequest
+import com.gsmsv.api.vm.dto.UpdateVmRequest
+import com.gsmsv.api.vm.dto.UpdateVmResponse
 import com.gsmsv.api.vm.dto.VmMetricPointResponse
 import com.gsmsv.api.vm.dto.VmMetricsResponse
 import com.gsmsv.api.vm.dto.VmSpecResponse
 import com.gsmsv.api.vm.dto.VmSummaryResponse
+import com.gsmsv.api.vm.service.VmDeletionService
+import com.gsmsv.api.vm.service.VmManageService
 import com.gsmsv.api.vm.service.VmMetricsService
+import com.gsmsv.api.vm.service.VmPowerService
 import com.gsmsv.api.vm.service.VmQueryService
+import com.gsmsv.api.vm.service.VmResizeService
 import com.gsmsv.api.vm.service.VmResourceReader
 import com.ninjasquad.springmockk.MockkBean
 import io.mockk.every
 import io.mockk.verify
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.patch
+import org.springframework.test.web.servlet.post
 import java.time.Instant
 
 @ApiWebMvcTest(VmController::class)
@@ -40,6 +56,14 @@ class VmControllerTest(
     @MockkBean private lateinit var queries: VmQueryService
 
     @MockkBean private lateinit var metrics: VmMetricsService
+
+    @MockkBean private lateinit var manage: VmManageService
+
+    @MockkBean private lateinit var powers: VmPowerService
+
+    @MockkBean private lateinit var resizes: VmResizeService
+
+    @MockkBean private lateinit var deletions: VmDeletionService
 
     @Test
     fun `목록은 owner를 해석해 넘기고 null 칸도 snake_case로 내보낸다`() {
@@ -170,6 +194,158 @@ class VmControllerTest(
         verify(exactly = 0) { metrics.get(any(), any()) }
     }
 
+    @Test
+    fun `수정은 UPDATE로 로더를 통과한 VM에 보낸 칸만 넘기고 모르는 칸은 400이다`() {
+        val vm = vm()
+        every { loader.load(UserActor(ME), GRN, Action.UPDATE, vmReader) } returns vm
+        every { manage.update(vm, UpdateVmRequest(name = "새 이름")) } returns UpdateVmResponse(GRN, "새 이름", null)
+
+        mockMvc
+            .patch("/api/v2/vms/$GRN") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"name":"새 이름"}"""
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.grn") { value(GRN) }
+                jsonPath("$.name") { value("새 이름") }
+                jsonPath("$.purpose") { value(null) }
+            }
+        mockMvc
+            .patch("/api/v2/vms/$GRN") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"image":"debian-13"}"""
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("UNKNOWN_FIELD") }
+            }
+    }
+
+    @Test
+    fun `전원 제어는 POWER로 로더를 통과한 뒤 동작을 넘기고 202를 돌려준다`() {
+        val vm = vm()
+        every { loader.load(UserActor(ME), GRN, Action.POWER, vmReader) } returns vm
+        every { powers.power(UserActor(ME), vm, VmPowerAction.REBOOT) } returns accepted("vm.power", "active")
+
+        mockMvc
+            .post("/api/v2/vms/$GRN/power") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"action":"reboot"}"""
+            }.andExpect {
+                status { isAccepted() }
+                jsonPath("$.operation.type") { value("vm.power") }
+                jsonPath("$.resource.grn") { value(GRN) }
+            }
+    }
+
+    @Test
+    fun `전원 동작이 네 가지가 아니면 로더를 부르지 않고 400이다`() {
+        mockMvc
+            .post("/api/v2/vms/$GRN/power") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"action":"suspend"}"""
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("VALIDATION_FAILED") }
+            }
+        verify(exactly = 0) { loader.load(any(), any(), any(), vmReader) }
+    }
+
+    @Test
+    fun `일반 팀원의 전원 제어는 로더의 403을 그대로 돌려준다`() {
+        every { loader.load(UserActor(ME), GRN, Action.POWER, vmReader) } throws BusinessException(ErrorCode.ACCESS_DENIED)
+
+        mockMvc
+            .post("/api/v2/vms/$GRN/power") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"action":"stop"}"""
+            }.andExpect {
+                status { isForbidden() }
+                jsonPath("$.code") { value("ACCESS_DENIED") }
+            }
+        verify(exactly = 0) { powers.power(any(), any(), any()) }
+    }
+
+    @Test
+    fun `연장은 EXTEND로 로더를 통과한 VM의 새 만료일과 이전 만료일을 돌려준다`() {
+        val vm = vm()
+        every { loader.load(UserActor(ME), GRN, Action.EXTEND, vmReader) } returns vm
+        every { manage.extend(vm) } returns
+            ExtendVmResponse(Instant.parse("2027-01-15T00:00:00Z"), Instant.parse("2027-01-01T00:00:00Z"))
+
+        mockMvc.post("/api/v2/vms/$GRN/extend") { bearer(tokens.user(ME)) }.andExpect {
+            status { isOk() }
+            jsonPath("$.expires_at") { value("2027-01-15T00:00:00Z") }
+            jsonPath("$.previous_expires_at") { value("2027-01-01T00:00:00Z") }
+        }
+    }
+
+    @Test
+    fun `사양 변경은 RESIZE로 로더를 통과한 VM에 넘기고 1보다 작은 값은 400이다`() {
+        val vm = vm()
+        every { loader.load(UserActor(ME), GRN, Action.RESIZE, vmReader) } returns vm
+        every { resizes.resize(UserActor(ME), vm, ResizeVmRequest(ramGb = 8)) } returns accepted("vm.resize", "active")
+
+        mockMvc
+            .patch("/api/v2/vms/$GRN/spec") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"ram_gb":8}"""
+            }.andExpect {
+                status { isAccepted() }
+                jsonPath("$.operation.type") { value("vm.resize") }
+            }
+        mockMvc
+            .patch("/api/v2/vms/$GRN/spec") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"ssd_gb":0}"""
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("VALIDATION_FAILED") }
+            }
+    }
+
+    @Test
+    fun `삭제는 DELETE로 로더를 통과한 뒤 확인 헤더를 그대로 넘긴다`() {
+        val vm = vm()
+        every { loader.load(UserActor(ME), GRN, Action.DELETE, vmReader) } returns vm
+        every { deletions.beginDeletion(UserActor(ME), vm, ENCODED_NAME) } returns accepted("vm.delete", "deleting")
+
+        mockMvc
+            .delete("/api/v2/vms/$GRN") {
+                bearer(tokens.user(ME))
+                header("X-Confirm-Name", ENCODED_NAME)
+            }.andExpect {
+                status { isAccepted() }
+                jsonPath("$.operation.type") { value("vm.delete") }
+                jsonPath("$.resource.status") { value("deleting") }
+            }
+    }
+
+    @Test
+    fun `볼 수 없는 VM은 확인 헤더를 보기 전에 404다`() {
+        every { loader.load(UserActor(ME), GRN, Action.DELETE, vmReader) } throws BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+
+        mockMvc.delete("/api/v2/vms/$GRN") { bearer(tokens.user(ME)) }.andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("RESOURCE_NOT_FOUND") }
+        }
+        verify(exactly = 0) { deletions.beginDeletion(any(), any(), any()) }
+    }
+
+    private fun accepted(
+        type: String,
+        status: String,
+    ) = OperationAcceptedResponse(
+        OperationRefResponse(id = "op-7w8k9q0p1a2s", type = type, status = "queued", stage = "queued"),
+        CreatedVmResource(GRN, status),
+    )
+
     private fun vm() =
         Vm.create(
             id = "vm-k3m9x2p7q4ta",
@@ -208,5 +384,8 @@ class VmControllerTest(
         private const val ME = "user-a1b2c3d4e5f6"
         private const val TEAM_ID = "team-4p8w2k9m1xza"
         private const val GRN = "grn:$ME:vm-k3m9x2p7q4ta"
+
+        // "테스트 VM"을 퍼센트 인코딩한 값
+        private const val ENCODED_NAME = "%ED%85%8C%EC%8A%A4%ED%8A%B8%20VM"
     }
 }

@@ -20,4 +20,11 @@ enum class AuditEventType {
 
     /** VM 초기 비밀번호를 봤다 */
     VM_CREDENTIALS_READ,
+
+    /** VM 전원을 켜거나 끄거나 다시 시작하도록 맡겼다 */
+    VM_POWER,
+
+    /** VM 사양 변경을 맡겼다 */
+    VM_RESIZE,
+    VM_DELETE,
 }

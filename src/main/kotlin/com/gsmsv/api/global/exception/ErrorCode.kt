@@ -33,6 +33,13 @@ enum class ErrorCode(
     GONE(HttpStatus.GONE, "초대가 만료되었거나 더 이상 유효하지 않습니다."),
     VM_NO_INTERNAL_IP(HttpStatus.CONFLICT, "VM에 내부 IP가 아직 없습니다."),
 
+    // VM 관리의 409 오류 (Contracts-V2 openapi/vm.yaml 오류 표)
+    VM_NOT_READY(HttpStatus.CONFLICT, "만드는 중이거나 만들지 못한 VM입니다."),
+    VM_EXPIRED(HttpStatus.CONFLICT, "만료로 정지된 VM입니다. 사용 기간을 연장한 뒤 다시 시도해 주세요."),
+    VM_INITIALIZING(HttpStatus.CONFLICT, "VM 초기 설정이 아직 끝나지 않았습니다. 잠시 뒤 다시 시도해 주세요."),
+    OPERATION_IN_PROGRESS(HttpStatus.CONFLICT, "이 VM에 끝나지 않은 작업이 있습니다. 작업이 끝난 뒤 다시 시도해 주세요."),
+    DISK_SHRINK_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "SSD는 줄일 수 없습니다."),
+
     // 같은 code는 상태도 하나다. 네트워크 명세(network.yaml)는 개수 한도 초과를 422, 앱 명세(app.yaml)는 409로 정했다
     QUOTA_EXCEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "개수 한도를 초과했습니다."),
     APP_QUOTA_EXCEEDED(HttpStatus.CONFLICT, "앱 개수 한도를 초과했습니다."),

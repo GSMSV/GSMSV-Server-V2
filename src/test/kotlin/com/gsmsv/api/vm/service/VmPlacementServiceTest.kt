@@ -36,6 +36,7 @@ class VmPlacementServiceTest {
     @BeforeEach
     fun setUp() {
         every { vmRepository.sumSpecByNode(any()) } returns emptyList()
+        every { vmRepository.sumPendingIncreaseByNode() } returns emptyList()
         every { vmRepository.findUsedVmids() } returns emptyList()
         every { vmRepository.findUsedInternalIps() } returns emptyList()
     }
@@ -72,6 +73,42 @@ class VmPlacementServiceTest {
         every { vmRepository.sumSpecByNode(any()) } returns listOf(VmNodeSpecSum("node-a", 1, 5, 10))
 
         assertEquals(ErrorCode.NO_NODE_CAPACITY, assertThrows<BusinessException> { service.place(spec) }.errorCode)
+    }
+
+    @Test
+    fun `접수했지만 끝나지 않은 사양 변경이 늘리는 양도 노드 여유에서 뺀다`() {
+        // RAM 8 GiB 중 6 GiB를 이미 쓰고, 다른 VM의 사양 변경이 2 GiB를 더 늘리려고 기다린다
+        every { nodeClient.listNodes(true) } returns listOf(node("node-a", memoryMb = 8_192, usedMemoryMb = 6_144))
+        every { vmRepository.sumPendingIncreaseByNode() } returns listOf(VmNodeSpecSum("node-a", 0, 2, 0))
+
+        assertEquals(
+            ErrorCode.NO_NODE_CAPACITY,
+            assertThrows<BusinessException> { service.requireCapacity("node-a", VmSpecRequest(0, 1, 0)) }.errorCode,
+        )
+    }
+
+    @Test
+    fun `사양 변경은 그 VM이 있는 노드에 늘어나는 양이 들어가는지만 본다`() {
+        // node-b는 넉넉하지만 VM은 노드를 옮기지 않는다
+        every { nodeClient.listNodes(true) } returns
+            listOf(node("node-a", memoryMb = 8_192, usedMemoryMb = 6_144), node("node-b", memoryMb = 65_536))
+
+        service.requireCapacity("node-a", VmSpecRequest(vcpu = 0, ramGib = 1, ssdGib = 0))
+        assertEquals(
+            ErrorCode.NO_NODE_CAPACITY,
+            assertThrows<BusinessException> { service.requireCapacity("node-a", VmSpecRequest(0, 4, 0)) }.errorCode,
+        )
+        assertEquals(
+            ErrorCode.NO_NODE_CAPACITY,
+            assertThrows<BusinessException> { service.requireCapacity("node-gone", VmSpecRequest(0, 1, 0)) }.errorCode,
+        )
+    }
+
+    @Test
+    fun `사양 변경으로 늘어나는 자원이 없으면 노드 현황을 묻지 않는다`() {
+        service.requireCapacity("node-a", VmSpecRequest(0, 0, 0))
+
+        verify(exactly = 0) { nodeClient.listNodes(any()) }
     }
 
     @Test

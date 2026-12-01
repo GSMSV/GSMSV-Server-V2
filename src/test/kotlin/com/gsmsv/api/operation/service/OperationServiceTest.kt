@@ -6,6 +6,7 @@ import com.gsmsv.api.global.authorization.SubResource
 import com.gsmsv.api.infra.job.InfraJob
 import com.gsmsv.api.infra.job.InfraJobError
 import com.gsmsv.api.operation.domain.Operation
+import com.gsmsv.api.operation.domain.OperationError
 import com.gsmsv.api.operation.domain.OperationStage
 import com.gsmsv.api.operation.domain.OperationStatus
 import com.gsmsv.api.operation.domain.OperationType
@@ -69,6 +70,37 @@ class OperationServiceTest {
         stored()
 
         assertFailsWith<IllegalStateException> { service.completeLocal(OPERATION_ID) }
+    }
+
+    @Test
+    fun `끝나지 않은 작업은 대상 자원의 GRN과 종류로 찾는다`() {
+        val types = setOf(OperationType.VM_POWER, OperationType.VM_DELETE)
+        every { repository.existsByTargetGrnAndTypeInAndFinishedAtIsNull("grn:$TEAM:vm-k3m9x2p7q4ta", types) } returns true
+
+        assertTrue(service.hasUnfinished(vm, types))
+    }
+
+    @Test
+    fun `Infra에 맡기지 않은 작업은 오류가 없으면 성공, 있으면 실패로 끝내고 완료 처리를 부른다`() {
+        val succeeded = Operation(OPERATION_ID, OperationType.VM_CREATE, "grn:$TEAM:vm-k3m9x2p7q4ta", Owner.Team(TEAM), ME, now)
+        every { repository.findById(OPERATION_ID) } returns Optional.of(succeeded)
+        service.finishWithoutJob(OPERATION_ID, null)
+        assertEquals(OperationStatus.SUCCEEDED, succeeded.status)
+
+        val failed = Operation(OPERATION_ID, OperationType.VM_CREATE, "grn:$TEAM:vm-k3m9x2p7q4ta", Owner.Team(TEAM), ME, now)
+        every { repository.findById(OPERATION_ID) } returns Optional.of(failed)
+        service.finishWithoutJob(OPERATION_ID, OperationError("OPERATION_FAILED", "실패", retryable = true))
+        assertEquals(OperationStatus.FAILED, failed.status)
+        assertEquals(true, failed.error?.retryable)
+
+        verify(exactly = 2) { handler.onFinished(any()) }
+    }
+
+    @Test
+    fun `Infra 작업이 붙은 operation은 작업 없이 끝낼 수 없다`() {
+        stored()
+
+        assertFailsWith<IllegalStateException> { service.finishWithoutJob(OPERATION_ID, null) }
     }
 
     private fun stored(): Operation {

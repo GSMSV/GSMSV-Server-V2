@@ -10,21 +10,27 @@ import com.gsmsv.api.global.response.Cursor
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.global.response.OwnerResponse
+import com.gsmsv.api.infra.vm.VmInfraClient
 import com.gsmsv.api.network.service.DomainService
 import com.gsmsv.api.team.service.TeamService
 import com.gsmsv.api.user.service.UserService
 import com.gsmsv.api.vm.domain.Vm
+import com.gsmsv.api.vm.domain.VmStatus
 import com.gsmsv.api.vm.dto.VmDetailResponse
 import com.gsmsv.api.vm.dto.VmSpecResponse
 import com.gsmsv.api.vm.dto.VmSummaryResponse
 import com.gsmsv.api.vm.dto.VmUsageResponse
+import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+
+private val log = KotlinLogging.logger {}
 
 /**
  * VM 목록·상세 (Instance 4.5·4.6). 상세는 로더가 돌려준 [Vm]을 받고, 목록은 `listVisible`로만 꺼낸다.
  *
- * 전원·사용률은 [VmLiveStatusReader]로 덧붙인다. 그 값을 못 받아도 응답은 실패하지 않는다.
+ * 전원·사용률은 [VmLiveStatusReader]로 덧붙인다. 상세의 `restart_required`는 Infra VM 상태(13.1)에서 읽는다.
+ * 두 값을 못 받아도 응답은 실패하지 않는다.
  */
 @Service
 class VmQueryService(
@@ -35,6 +41,7 @@ class VmQueryService(
     private val userService: UserService,
     private val teamService: TeamService,
     private val domainService: DomainService,
+    private val vmInfraClient: VmInfraClient,
 ) {
     /** [owner]가 null이면 볼 수 있는 VM 전부, 볼 수 없는 소유자면 404다 */
     @Transactional(readOnly = true)
@@ -82,6 +89,7 @@ class VmQueryService(
             internalIp = vm.internalIp,
             purpose = vm.purpose,
             initialized = vm.initialized,
+            restartRequired = restartRequiredOf(vm),
             // SSH 포트포워딩 기능이 아직 없어 저장된 `kind: ssh` 규칙도 없다
             ssh = null,
             // 자동 스냅샷 설정은 스냅샷 기능과 함께 저장한다. 그전까지는 꺼진 것으로 본다
@@ -96,6 +104,17 @@ class VmQueryService(
             expiresAt = vm.expiresAt,
             permissions = permissionsResolver.resolve(actor, vm, DETAIL_ACTIONS),
         )
+    }
+
+    /** 가상화 서버에 VM이 있는 상태에서만 묻는다. 못 받으면 false로 둔다 */
+    private fun restartRequiredOf(vm: Vm): Boolean {
+        if (vm.status != VmStatus.ACTIVE && vm.status != VmStatus.SUSPENDED) return false
+        return try {
+            vmInfraClient.getVm(vm.id)?.restartRequired ?: false
+        } catch (e: Exception) {
+            log.warn { "VM 재시작 필요 여부를 받지 못했습니다: vmId=${vm.id}, error=${e.javaClass.simpleName}" }
+            false
+        }
     }
 
     private fun toSummary(

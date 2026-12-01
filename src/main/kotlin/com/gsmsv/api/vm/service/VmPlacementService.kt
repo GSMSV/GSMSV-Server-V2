@@ -45,12 +45,34 @@ class VmPlacementService(
         return VmPlacement(node = node, vmid = nextVmid(), internalIp = nextInternalIp())
     }
 
+    /**
+     * 사양 변경으로 [increase]만큼 늘릴 자리가 [node]에 있는지 본다. VM은 노드를 옮기지 않는다 (Contracts-V2 `openapi/vm.yaml` 4.12).
+     * 늘리는 자원이 없으면 Infra를 부르지 않는다.
+     *
+     * @throws BusinessException 자리가 없거나 그 노드가 닿지 않으면 422 `NO_NODE_CAPACITY`,
+     *   Infra에서 노드 현황을 받지 못하면 503 `UPSTREAM_UNAVAILABLE`
+     */
+    fun requireCapacity(
+        node: String,
+        increase: VmSpecRequest,
+    ) {
+        if (increase.vcpu == 0 && increase.ramGib == 0 && increase.ssdGib == 0) return
+        val nodes = nodeInfraClient.listNodes(refresh = true)
+        val pending = pendingByNode()
+        val free = nodes.firstOrNull { it.node == node }?.let { freeOf(it, pending[it.node]) }
+        val fits =
+            free != null &&
+                free.vcpu >= increase.vcpu &&
+                free.memoryMb >= increase.ramGib * MIB_PER_GIB &&
+                free.ssdGb >= increase.ssdGib
+        if (!fits) throw BusinessException(ErrorCode.NO_NODE_CAPACITY)
+    }
+
     /** 세 자원이 모두 들어가는 노드 중 남은 RAM이 가장 큰 곳. 같으면 클론 대기 줄이 짧은 곳이다 */
     private fun selectNode(spec: VmSpecRequest): String {
         // 만들기 직전이라 캐시가 아니라 지금 값을 받는다
         val nodes = nodeInfraClient.listNodes(refresh = true)
-        // 만드는 중인 VM은 아직 Proxmox 집계에 없을 수 있어 따로 뺀다. 이미 클론이 시작됐으면 두 번 빠지지만, 넘치게 넣는 것보다 낫다
-        val pending = vmRepository.sumSpecByNode(setOf(VmStatus.CREATING)).associateBy { it.node }
+        val pending = pendingByNode()
         return nodes
             .mapNotNull { freeOf(it, pending[it.node]) }
             .filter { it.vcpu >= spec.vcpu && it.memoryMb >= spec.ramGib * MIB_PER_GIB && it.ssdGb >= spec.ssdGib }
@@ -58,6 +80,17 @@ class VmPlacementService(
             ?.node
             ?: throw BusinessException(ErrorCode.NO_NODE_CAPACITY)
     }
+
+    /**
+     * 아직 Proxmox 집계에 없을 수 있어 노드 여유에서 따로 뺄 양: 만드는 중인 VM의 사양 + 끝나지 않은 사양 변경이 늘리는 양.
+     * 이미 Proxmox에 반영됐으면 두 번 빠지지만, 넘치게 넣는 것보다 낫다
+     */
+    private fun pendingByNode(): Map<String, VmNodeSpecSum> =
+        (vmRepository.sumSpecByNode(setOf(VmStatus.CREATING)) + vmRepository.sumPendingIncreaseByNode())
+            .groupBy { it.node }
+            .mapValues { (node, sums) ->
+                VmNodeSpecSum(node, sums.sumOf { it.vcpu }, sums.sumOf { it.ramGb }, sums.sumOf { it.ssdGb })
+            }
 
     /** 할당 상한(quota.md 1장)에서 이미 준 사양을 뺀 여유. 닿지 않거나 값을 모르는 노드는 고르지 않는다 */
     private fun freeOf(
