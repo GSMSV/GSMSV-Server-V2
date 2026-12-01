@@ -19,6 +19,12 @@ interface AppCellRepository :
         @Param("environmentId") environmentId: String,
     ): List<AppCell>
 
+    @Query("select cell from AppCell cell where cell.service.id = :serviceId and cell.environment.name = :environmentName")
+    fun findByServiceIdAndEnvironmentName(
+        @Param("serviceId") serviceId: String,
+        @Param("environmentName") environmentName: String,
+    ): AppCell?
+
     @Query("select (count(cell) > 0) from AppCell cell where cell.productionSubdomain = :name")
     override fun existsByName(
         @Param("name") name: String,
