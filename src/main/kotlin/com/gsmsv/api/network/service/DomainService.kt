@@ -107,18 +107,22 @@ class DomainService(
         domainRepository.deleteAllByVmId(vm.id)
     }
 
-    /** DB의 활성 도메인 전체로 라우트를 교체하고, 반영된 도메인을 `synced`로 바꾼다 */
+    /**
+     * DB의 활성 도메인 전체로 라우트를 교체하고, 반영된 도메인을 `synced`로 바꾼다.
+     * 라우트에서 뺀 도메인은 `pending`으로 바꾼다. 삭제가 실패해 `deleting`에 남은 VM의 도메인이 `synced`로 보이지 않게 하려는 것이다
+     */
     private fun syncAllRoutes() {
         val domains = domainRepository.findAllByOrderByCreatedAtAscIdAsc()
         val internalIps = vmService.internalIpsOf(domains.map { it.vmId }.toSet())
         // 지워졌거나 내부 IP가 없는 VM의 도메인은 라우트에서 뺀다
-        val active = domains.filter { it.vmId in internalIps }
+        val (active, unrouted) = domains.partition { it.vmId in internalIps }
         val routes =
             active.map {
                 HttpsRoute(id = it.id, host = hostOf(it.subdomain), upstream = "${internalIps.getValue(it.vmId)}:${it.internalPort}")
             }
         networkInfraClient.syncHttpsRoutes(routes)
         active.forEach { it.markSynced() }
+        unrouted.forEach { it.markUnrouted() }
     }
 
     private fun toResponse(domain: HttpsDomain) =

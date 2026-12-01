@@ -56,6 +56,11 @@ class HttpsDomain(
         syncStatus = SyncStatus.SYNCED
     }
 
+    /** 게이트웨이에 반영한 라우트 목록에서 이 도메인이 빠졌을 때 (VM 삭제 중 등). 다시 들어가기 전까지 `pending`이다 */
+    fun markUnrouted() {
+        syncStatus = SyncStatus.PENDING
+    }
+
     @PreUpdate
     fun updateTimestamp() {
         updatedAt = Instant.now()
