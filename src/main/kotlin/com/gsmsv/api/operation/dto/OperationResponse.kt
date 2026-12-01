@@ -1,5 +1,6 @@
 package com.gsmsv.api.operation.dto
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.gsmsv.api.operation.domain.Operation
 import java.time.Instant
 
@@ -21,7 +22,9 @@ data class OperationResponse(
             OperationResponse(
                 id = operation.id,
                 type = operation.type.value,
-                resource = OperationTargetResponse(operation.targetGrn),
+                resource =
+                    operation.targetId?.let { OperationTargetResponse(id = it) }
+                        ?: OperationTargetResponse(grn = requireNotNull(operation.targetGrn)),
                 status = operation.status.value,
                 stage = operation.stage.value,
                 queuePosition = operation.queuePosition,
@@ -34,8 +37,10 @@ data class OperationResponse(
 }
 
 /** 작업 대상. 서비스 자원은 GRN, 하위 자원은 하위 자원 표기다 */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 data class OperationTargetResponse(
-    val grn: String,
+    val grn: String? = null,
+    val id: String? = null,
 )
 
 data class OperationErrorResponse(

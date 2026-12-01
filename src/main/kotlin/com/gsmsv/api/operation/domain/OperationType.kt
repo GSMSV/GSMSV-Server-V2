@@ -20,4 +20,5 @@ enum class OperationType(
     BACKUP_RESTORE("backup.restore"),
     APP_CREATE("app.create"),
     APP_DELETE("app.delete"),
+    TEAM_DISSOLVE("team.dissolve"),
 }

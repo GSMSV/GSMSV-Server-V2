@@ -5,4 +5,6 @@ enum class TeamStatus {
     APPROVED,
     REJECTED,
     DISSOLUTION_REQUESTED,
+    DISSOLVING,
+    DISSOLVED,
 }

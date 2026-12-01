@@ -1,6 +1,7 @@
 package com.gsmsv.api.operation.service
 
 import com.gsmsv.api.global.authorization.OwnedResource
+import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.SubResource
 import com.gsmsv.api.global.grn.GrnParser
 import com.gsmsv.api.global.grn.IdGenerator
@@ -49,6 +50,23 @@ class OperationService(
         require(child.parentId == parent.id) { "하위 자원의 부모가 다릅니다." }
         return save(type, GrnParser.formatSubResource(parent.owner.id, parent.id, child.id), parent, createdBy)
     }
+
+    @Transactional
+    fun registerTeamDissolution(
+        teamId: String,
+        createdBy: String,
+    ): Operation =
+        operationRepository.save(
+            Operation(
+                id = IdGenerator.operationId(),
+                type = OperationType.TEAM_DISSOLVE,
+                targetGrn = null,
+                targetOwner = Owner.Team(teamId),
+                createdBy = createdBy,
+                initialCreatedAt = clock.instant(),
+                targetId = teamId,
+            ),
+        )
 
     @Transactional
     fun attachJob(

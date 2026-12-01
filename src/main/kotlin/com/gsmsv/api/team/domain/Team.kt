@@ -75,6 +75,16 @@ class Team(
         status = TeamStatus.DISSOLUTION_REQUESTED
     }
 
+    fun startDissolution() {
+        check(status == TeamStatus.DISSOLUTION_REQUESTED) { "해체 요청 중인 팀만 승인할 수 있습니다." }
+        status = TeamStatus.DISSOLVING
+    }
+
+    fun completeDissolution() {
+        check(status == TeamStatus.DISSOLVING) { "해체 중인 팀만 완료할 수 있습니다." }
+        status = TeamStatus.DISSOLVED
+    }
+
     @PreUpdate
     fun updateTimestamp() {
         updatedAt = Instant.now()

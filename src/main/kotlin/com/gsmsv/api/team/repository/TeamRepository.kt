@@ -1,13 +1,21 @@
 package com.gsmsv.api.team.repository
 
 import com.gsmsv.api.team.domain.Team
+import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.time.Instant
 
 interface TeamRepository : JpaRepository<Team, String> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select team from Team team where team.id = :teamId")
+    fun findForUpdate(
+        @Param("teamId") teamId: String,
+    ): Team?
+
     @Query(
         """
         select team from Team team

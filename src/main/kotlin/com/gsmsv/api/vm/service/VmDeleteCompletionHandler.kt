@@ -1,4 +1,4 @@
-package com.gsmsv.api.vm.service
+﻿package com.gsmsv.api.vm.service
 
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
@@ -40,14 +40,14 @@ class VmDeleteCompletionHandler(
         // 요청 밖의 내부 작업이라 SYSTEM으로 같은 로더를 지난다
         val vm =
             try {
-                loader.load(SystemActor, operation.targetGrn, Action.DELETE, vmReader)
+                loader.load(SystemActor, requireNotNull(operation.targetGrn), Action.DELETE, vmReader)
             } catch (e: BusinessException) {
                 log.warn { "끝난 VM 지우기의 대상 VM이 없다: operationId=${operation.id}, code=${e.errorCode}" }
                 return
             }
         if (vm.status != VmStatus.DELETING) return
 
-        val resource = NotificationResource(grn = operation.targetGrn, name = vm.name)
+        val resource = NotificationResource(grn = requireNotNull(operation.targetGrn), name = vm.name)
         if (operation.status == OperationStatus.SUCCEEDED) {
             vm.markDeleted(clock.instant())
             // 서브도메인을 다시 쓸 수 있게 기록을 지운다. 라우트는 삭제를 맡기기 전에 이미 회수했다
