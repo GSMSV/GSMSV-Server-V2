@@ -135,7 +135,7 @@ class AdminTeamService(
     }
 
     private fun parseStatus(value: String): String =
-        value.takeIf { it in TEAM_STATUSES }
+        value.takeIf { it in TEAM_STATUSES }?.uppercase()
             ?: throw BusinessException(
                 ErrorCode.VALIDATION_FAILED,
                 details = mapOf("fields" to listOf(FieldErrorDetail("status", "팀 상태가 올바르지 않습니다."))),

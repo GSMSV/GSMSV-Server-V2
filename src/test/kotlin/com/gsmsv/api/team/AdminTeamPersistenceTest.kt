@@ -28,8 +28,10 @@ class AdminTeamPersistenceTest
             val approved = Team(IdGenerator.teamId(), "승인된 팀").also(Team::approve)
             teamRepository.save(approved)
 
-            val rows = teamRepository.findAdminPage("pending", null, null, PageRequest.of(0, 20))
+            val rows = teamRepository.findAdminPage("PENDING", null, null, PageRequest.of(0, 20))
+            val approvedRows = teamRepository.findAdminPage("APPROVED", null, null, PageRequest.of(0, 20))
 
             assertEquals(listOf(pending.id), rows.map(Team::id))
+            assertEquals(listOf(approved.id), approvedRows.map(Team::id))
         }
     }

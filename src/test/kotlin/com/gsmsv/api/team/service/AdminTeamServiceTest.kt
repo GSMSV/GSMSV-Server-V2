@@ -104,13 +104,23 @@ class AdminTeamServiceTest {
     }
 
     @Test
-    fun `계약에 정의된 dissolved 필터를 지원한다`() {
-        every { teamRepository.findAdminPage("dissolved", null, null, any()) } returns emptyList()
+    fun `해체 관련 계약 상태를 DB enum 대소문자에 맞춰 조회한다`() {
+        val statuses =
+            mapOf(
+                "dissolution_requested" to "DISSOLUTION_REQUESTED",
+                "dissolving" to "DISSOLVING",
+                "dissolved" to "DISSOLVED",
+            )
+        statuses.values.forEach { databaseStatus ->
+            every { teamRepository.findAdminPage(databaseStatus, null, null, any()) } returns emptyList()
+        }
 
-        val response = service.list(actor, "dissolved", CursorPageRequest())
+        statuses.forEach { (apiStatus, databaseStatus) ->
+            val response = service.list(actor, apiStatus, CursorPageRequest())
 
-        assertEquals(emptyList(), response.items)
-        verify { teamRepository.findAdminPage("dissolved", null, null, any()) }
+            assertEquals(emptyList(), response.items)
+            verify { teamRepository.findAdminPage(databaseStatus, null, null, any()) }
+        }
     }
 
     @Test
