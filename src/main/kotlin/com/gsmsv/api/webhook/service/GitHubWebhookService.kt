@@ -48,7 +48,16 @@ class GitHubWebhookService(
             runCatching { UUID.fromString(deliveryHeader).toString() }.getOrElse {
                 throw BusinessException(ErrorCode.VALIDATION_FAILED)
             }
-        deliveryRepository.findById(deliveryId).orElse(null)?.let { return it.response(duplicate = true) }
+        val inserted =
+            deliveryRepository.insertIfAbsent(
+                deliveryId,
+                GitHubWebhookResult.IGNORED.name,
+                GitHubWebhookDecision.NO_DEPLOY.name,
+            )
+        if (inserted == 0) {
+            val existing = deliveryRepository.findById(deliveryId).orElseThrow { BusinessException(ErrorCode.INTERNAL) }
+            return existing.response(duplicate = true)
+        }
 
         val outcome =
             if (event != "push") {
@@ -56,26 +65,25 @@ class GitHubWebhookService(
             } else {
                 decidePush(payloadParser.parse(body))
             }
-        val inserted =
-            deliveryRepository.insertIfAbsent(
+        val updated =
+            deliveryRepository.updateResult(
                 deliveryId,
                 outcome.result.name,
                 outcome.decision.name,
             )
+        if (updated != 1) throw BusinessException(ErrorCode.INTERNAL)
         val persisted = deliveryRepository.findById(deliveryId).orElseThrow { BusinessException(ErrorCode.INTERNAL) }
-        if (inserted == 1) {
-            outcome.notificationRecipients.forEach { recipient ->
-                notificationSender.send(
-                    Owner.User(recipient),
-                    NotificationMessage(
-                        category = NotificationCategory.RESOURCE_FAILED,
-                        title = "알 수 없는 GitHub push",
-                        body = "연결되지 않은 GitHub 계정의 push가 감지되었습니다. 연결 상태를 확인해 주세요.",
-                    ),
-                )
-            }
+        outcome.notificationRecipients.forEach { recipient ->
+            notificationSender.send(
+                Owner.User(recipient),
+                NotificationMessage(
+                    category = NotificationCategory.RESOURCE_FAILED,
+                    title = "알 수 없는 GitHub push",
+                    body = "연결되지 않은 GitHub 계정의 push가 감지되었습니다. 연결 상태를 확인해 주세요.",
+                ),
+            )
         }
-        return persisted.response(duplicate = inserted == 0)
+        return persisted.response(duplicate = false)
     }
 
     private fun decidePush(payload: GitHubPushPayload): Outcome {

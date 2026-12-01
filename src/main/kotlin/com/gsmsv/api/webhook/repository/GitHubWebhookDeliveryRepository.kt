@@ -23,4 +23,19 @@ interface GitHubWebhookDeliveryRepository : JpaRepository<GitHubWebhookDelivery,
         @Param("result") result: String,
         @Param("decision") decision: String,
     ): Int
+
+    @Modifying
+    @Query(
+        value = """
+            update github_webhook_deliveries
+            set result = :result, decision = :decision
+            where delivery_id = :deliveryId
+        """,
+        nativeQuery = true,
+    )
+    fun updateResult(
+        @Param("deliveryId") deliveryId: String,
+        @Param("result") result: String,
+        @Param("decision") decision: String,
+    ): Int
 }
