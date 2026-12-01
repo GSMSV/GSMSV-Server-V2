@@ -1,7 +1,10 @@
 package com.gsmsv.api.team.service
 
+import com.gsmsv.api.audit.domain.AuditEventType
+import com.gsmsv.api.audit.service.AuditRecorder
 import com.gsmsv.api.database.service.DatabaseQuotaService
 import com.gsmsv.api.global.authorization.Action
+import com.gsmsv.api.global.authorization.AdminActor
 import com.gsmsv.api.global.authorization.TeamLoader
 import com.gsmsv.api.global.authorization.TeamRole
 import com.gsmsv.api.global.authorization.UserActor
@@ -27,6 +30,7 @@ class TeamMemberServiceTest {
     private val teamLoader = mockk<TeamLoader>()
     private val quotaService = mockk<DatabaseQuotaService>()
     private val notificationSender = mockk<NotificationSender>(relaxed = true)
+    private val auditRecorder = mockk<AuditRecorder>(relaxed = true)
     private val service =
         TeamMemberService(
             teamRepository,
@@ -35,6 +39,7 @@ class TeamMemberServiceTest {
             teamLoader,
             quotaService,
             notificationSender,
+            auditRecorder,
         )
     private val actor = UserActor("user-a1b2c3d4e5f6")
     private val team = Team("team-c3d4e5f6g7h8", "학교팀", TeamStatus.APPROVED)
@@ -100,6 +105,46 @@ class TeamMemberServiceTest {
 
         assertEquals("devops", response.role)
         assertEquals(TeamRole.DEVOPS, member.role)
+        verify {
+            auditRecorder.record(actor, AuditEventType.TEAM_DEVOPS_GRANTED, team.id, mapOf("member_id" to member.id))
+        }
+    }
+
+    @Test
+    fun `팀장이 이전하면 본인 역할은 member가 된다`() {
+        val leader = TeamMember("mbr-b2c3d4e5f6g7", team.id, actor.userId, TeamRole.LEADER)
+        val nextLeader = TeamMember("mbr-d4e5f6g7h8j9", team.id, "user-e5f6g7h8j9k2", TeamRole.DEVOPS)
+        every { teamLoader.load(actor, team.id, Action.TRANSFER_LEADER, teamService) } returns team
+        every { memberRepository.findAllByTeamId(team.id) } returns listOf(leader, nextLeader)
+        every { memberRepository.findByIdAndTeamId(nextLeader.id, team.id) } returns nextLeader
+        every { memberRepository.findByTeamIdAndUserId(team.id, actor.userId) } returns leader
+
+        val response = service.transferLeader(actor, team.id, nextLeader.id)
+
+        assertEquals(nextLeader.id, response.leaderMemberId)
+        assertEquals("member", response.myRole)
+        assertEquals(TeamRole.MEMBER, leader.role)
+        assertEquals(TeamRole.LEADER, nextLeader.role)
+        verify {
+            auditRecorder.record(actor, AuditEventType.TEAM_LEADER_TRANSFERRED, team.id, mapOf("member_id" to nextLeader.id))
+        }
+    }
+
+    @Test
+    fun `팀원이 아닌 관리자가 이전하면 my_role은 null이다`() {
+        val admin = AdminActor("user-e5f6g7h8j9k2")
+        val leader = TeamMember("mbr-b2c3d4e5f6g7", team.id, actor.userId, TeamRole.LEADER)
+        val nextLeader = TeamMember("mbr-d4e5f6g7h8j9", team.id, "user-e5f6g7h8j9k2", TeamRole.DEVOPS)
+        every { teamLoader.load(admin, team.id, Action.TRANSFER_LEADER, teamService) } returns team
+        every { memberRepository.findAllByTeamId(team.id) } returns listOf(leader, nextLeader)
+        every { memberRepository.findByIdAndTeamId(nextLeader.id, team.id) } returns nextLeader
+        every { memberRepository.findByTeamIdAndUserId(team.id, admin.userId) } returns null
+
+        val response = service.transferLeader(admin, team.id, nextLeader.id)
+
+        assertEquals(null, response.myRole)
+        assertEquals(TeamRole.MEMBER, leader.role)
+        assertEquals(TeamRole.LEADER, nextLeader.role)
     }
 
     @Test

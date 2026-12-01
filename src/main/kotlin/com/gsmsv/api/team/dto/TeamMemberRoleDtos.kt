@@ -19,5 +19,5 @@ data class TransferLeaderRequest(
 
 data class TransferLeaderResponse(
     val leaderMemberId: String,
-    val myRole: String,
+    val myRole: String?,
 )

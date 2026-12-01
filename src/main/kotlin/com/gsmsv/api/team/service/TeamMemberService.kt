@@ -1,5 +1,7 @@
 package com.gsmsv.api.team.service
 
+import com.gsmsv.api.audit.domain.AuditEventType
+import com.gsmsv.api.audit.service.AuditRecorder
 import com.gsmsv.api.database.service.DatabaseQuotaService
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.Actor
@@ -30,6 +32,7 @@ class TeamMemberService(
     private val teamLoader: TeamLoader,
     private val databaseQuotaService: DatabaseQuotaService,
     private val notificationSender: NotificationSender,
+    private val auditRecorder: AuditRecorder,
 ) {
     @Transactional
     fun removeMember(
@@ -108,6 +111,12 @@ class TeamMemberService(
                 TeamMember::userId,
             )
         member.changeRole(targetRole)
+        auditRecorder.record(
+            actor,
+            if (targetRole == TeamRole.DEVOPS) AuditEventType.TEAM_DEVOPS_GRANTED else AuditEventType.TEAM_DEVOPS_REVOKED,
+            teamId,
+            mapOf("member_id" to member.id),
+        )
         return ChangeMemberRoleResponse(member.id, targetRole.name.lowercase())
     }
 
@@ -120,9 +129,9 @@ class TeamMemberService(
         IdParser.requireTeamMemberId(memberId)
         lockTeam(teamId)
         val team = teamLoader.load(actor, teamId, Action.TRANSFER_LEADER, teamService)
-        val currentLeader = teamMemberRepository.findByTeamIdAndUserId(team.id, actorUserId(actor)) ?: notFound()
+        val currentLeader = teamMemberRepository.findAllByTeamId(team.id).firstOrNull { it.role == TeamRole.LEADER } ?: notFound()
         val nextLeader = teamMemberRepository.findByIdAndTeamId(memberId, team.id) ?: notFound()
-        if (nextLeader.userId == actorUserId(actor)) {
+        if (nextLeader.id == currentLeader.id) {
             throw BusinessException(
                 ErrorCode.VALIDATION_FAILED,
                 details = mapOf("fields" to listOf(FieldErrorDetail("member_id", "현재 팀장 본인에게는 넘길 수 없습니다."))),
@@ -131,6 +140,12 @@ class TeamMemberService(
 
         nextLeader.changeRole(TeamRole.LEADER)
         currentLeader.changeRole(TeamRole.MEMBER)
+        auditRecorder.record(
+            actor,
+            AuditEventType.TEAM_LEADER_TRANSFERRED,
+            team.id,
+            mapOf("member_id" to nextLeader.id),
+        )
         notificationSender.send(
             Owner.Team(team.id),
             NotificationMessage(
@@ -139,7 +154,13 @@ class TeamMemberService(
                 "${nextLeader.id} 팀원이 새 팀장이 되었습니다.",
             ),
         )
-        return TransferLeaderResponse(nextLeader.id, TeamRole.MEMBER.name.lowercase())
+        val actorMemberRole =
+            (actor as? RequestActor)
+                ?.userId
+                ?.let { userId -> teamMemberRepository.findByTeamIdAndUserId(team.id, userId)?.role }
+                ?.name
+                ?.lowercase()
+        return TransferLeaderResponse(nextLeader.id, actorMemberRole)
     }
 
     private fun lockTeam(teamId: String) {
