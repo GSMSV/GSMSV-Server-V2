@@ -114,7 +114,12 @@ class TeamMemberService(
                 teamMemberRepository::findByIdAndTeamId,
                 TeamMember::userId,
             )
-        if (member.role == TeamRole.LEADER) throw BusinessException(ErrorCode.CANNOT_REMOVE_LEADER)
+        if (member.role == TeamRole.LEADER) {
+            throw BusinessException(
+                ErrorCode.CANNOT_REMOVE_LEADER,
+                message = "팀장 역할은 팀장 이전 API로 변경해야 합니다.",
+            )
+        }
         member.changeRole(targetRole)
         auditRecorder.record(
             actor,
