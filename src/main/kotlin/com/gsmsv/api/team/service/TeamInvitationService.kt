@@ -42,6 +42,12 @@ class TeamInvitationService(
     private val schoolEmailProperties: SchoolEmailProperties,
 ) {
     @Transactional
+    fun cancelPendingForTeam(teamId: String) {
+        val now = Instant.now()
+        invitationRepository.findPendingByTeamIdForUpdate(teamId).forEach { it.cancel(now) }
+    }
+
+    @Transactional
     fun invite(
         actor: Actor,
         teamId: String,
