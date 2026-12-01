@@ -2,8 +2,7 @@ package com.gsmsv.api.vm.service
 
 import com.gsmsv.api.audit.domain.AuditEventType
 import com.gsmsv.api.audit.service.AuditRecorder
-import com.gsmsv.api.global.authorization.AdminActor
-import com.gsmsv.api.global.authorization.Owner
+import com.gsmsv.api.global.authorization.QuotaExemption
 import com.gsmsv.api.global.authorization.RequestActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
@@ -30,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class VmResizeService(
     private val vmRepository: VmRepository,
+    private val operationGuard: VmOperationGuard,
     private val createLock: VmCreateLock,
     private val imageService: VmImageService,
     private val quotaGuard: VmQuotaGuard,
@@ -58,6 +58,8 @@ class VmResizeService(
         if (target == current) throw VmRules.fieldError("vcpu", "지금 사양과 같습니다.")
 
         vm.resizeBlock()?.let { throw VmRules.blocked(it) }
+        // 같은 VM의 작업 접수를 한 줄로 세운 뒤 끝나지 않은 작업을 본다. 생성 잠금은 그다음에 잡는다
+        operationGuard.lock(vm)
         if (operationService.hasUnfinished(vm, VmRules.EXCLUSIVE_OPERATIONS)) throw BusinessException(ErrorCode.OPERATION_IN_PROGRESS)
         if (target.ssdGib < current.ssdGib) {
             throw BusinessException(
@@ -76,7 +78,7 @@ class VmResizeService(
                 ramGib = (target.ramGib - current.ramGib).coerceAtLeast(0),
                 ssdGib = (target.ssdGib - current.ssdGib).coerceAtLeast(0),
             )
-        if (!isAdminOwnVm(actor, vm)) quotaGuard.check(vm.owner, increase)
+        if (!QuotaExemption.appliesTo(actor, vm.owner)) quotaGuard.check(vm.owner, increase)
         // v1에서 옮겨 온 VM은 노드를 모를 수 있다. 그때는 Proxmox가 자리를 판단한다
         vm.node?.let { placementService.requireCapacity(it, increase) }
 
@@ -99,15 +101,6 @@ class VmResizeService(
         operationService.attachJob(operation.id, accepted.jobId)
         return OperationAcceptedResponse.of(operation, CreatedVmResource(grn, vm.status.name.lowercase()))
     }
-
-    /**
-     * 관리자의 개인 VM에는 1인 한도를 적용하지 않는다 (27번 3장). 소유자의 역할은 이 자원에 없으므로
-     * 관리자가 자기 개인 VM을 바꿀 때만 면제한다. 팀 VM은 관리자가 바꿔도 팀 할당량을 적용한다.
-     */
-    private fun isAdminOwnVm(
-        actor: RequestActor,
-        vm: Vm,
-    ): Boolean = actor is AdminActor && vm.owner == Owner.User(actor.userId)
 
     private companion object {
         const val MIB_PER_GIB = 1024

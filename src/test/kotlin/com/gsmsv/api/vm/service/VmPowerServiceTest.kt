@@ -24,10 +24,11 @@ import java.time.Instant
 import kotlin.test.assertEquals
 
 class VmPowerServiceTest {
+    private val operationGuard = mockk<VmOperationGuard>(relaxed = true)
     private val operationService = mockk<OperationService>(relaxed = true)
     private val infraClient = mockk<VmInfraClient>()
     private val auditRecorder = mockk<AuditRecorder>(relaxed = true)
-    private val service = VmPowerService(operationService, infraClient, auditRecorder)
+    private val service = VmPowerService(operationGuard, operationService, infraClient, auditRecorder)
     private val actor = UserActor(USER_ID)
 
     @Test
@@ -42,6 +43,9 @@ class VmPowerServiceTest {
         assertEquals("vm.power", response.operation.type)
         assertEquals("active", response.resource.status)
         verifyOrder {
+            // 같은 VM의 작업 접수를 잠근 뒤에 끝나지 않은 작업을 본다
+            operationGuard.lock(vm)
+            operationService.hasUnfinished(vm, VmRules.EXCLUSIVE_OPERATIONS)
             operationService.register(OperationType.VM_POWER, vm, USER_ID)
             auditRecorder.record(actor, AuditEventType.VM_POWER, "grn:$USER_ID:${vm.id}", any())
             infraClient.powerVm(vm.id, InfraVmPowerAction.SHUTDOWN, OPERATION_ID)

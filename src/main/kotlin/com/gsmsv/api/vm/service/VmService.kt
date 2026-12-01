@@ -47,7 +47,10 @@ class VmService(
     }
 
     private companion object {
-        /** 자원을 잡고 있는 상태만 센다. 실패하거나 지워진 VM은 한도를 쓰지 않는다 */
+        /**
+         * 자원을 잡고 있는 상태만 센다. 실패하거나 지워진 VM은 한도를 쓰지 않는다.
+         * 삭제 중인 VM은 삭제가 끝날 때까지 센다(Contracts-V2 `policies/quota.md`). 실패 뒤 삭제 중인 VM은 repository가 뺀다
+         */
         val QUOTA_STATUSES = setOf(VmStatus.CREATING, VmStatus.ACTIVE, VmStatus.SUSPENDED, VmStatus.DELETING)
     }
 }

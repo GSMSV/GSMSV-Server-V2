@@ -16,6 +16,7 @@ import com.gsmsv.api.vm.service.VmResourceReader
 import com.gsmsv.api.vm.service.VmService
 import com.gsmsv.api.vm.service.VmTeamUsageReader
 import com.gsmsv.api.vm.service.VmUsage
+import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -23,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import kotlin.test.assertEquals
@@ -42,6 +44,7 @@ class VmPersistenceTest
         private val vmService: VmService,
         private val teamUsageReader: VmTeamUsageReader,
         private val userRepository: UserRepository,
+        private val entityManager: EntityManager,
     ) {
         @Test
         fun `저장한 VM을 id로 다시 꺼내고 소유자를 그대로 돌려준다`() {
@@ -96,6 +99,60 @@ class VmPersistenceTest
 
             assertEquals(TeamVmUsage(vcpu = 3, ramGib = 6, ssdGib = 30), teamUsageReader.readUsage(teamId))
             assertEquals(VmUsage(vcpu = 4, ramGib = 8, ssdGib = 30), vmService.personalUsage(creatorId))
+        }
+
+        @Test
+        fun `만들지 못한 뒤 삭제를 시작한 VM은 삭제 중이어도 한도에 세지 않는다`() {
+            val creatorId = saveUser()
+            saveVm(Owner.User(creatorId), creatorId, vcpu = 1, ramGb = 2, ssdGb = 10)
+            saveVm(Owner.User(creatorId), creatorId, vcpu = 4, ramGb = 8, ssdGb = 30).also {
+                it.markFailed()
+                it.startDeleting()
+                vmRepository.saveAndFlush(it)
+            }
+
+            assertEquals(VmUsage(vcpu = 1, ramGib = 2, ssdGib = 10), vmService.personalUsage(creatorId))
+        }
+
+        @Test
+        fun `로더가 읽은 뒤 다른 쪽이 바꾼 VM을 저장하면 덮어쓰지 않고 실패한다`() {
+            val creatorId = saveUser()
+            val stale = saveVm(Owner.User(creatorId), creatorId).also { it.markActive("198.51.100.60") }
+            vmRepository.saveAndFlush(stale)
+            // 로더가 트랜잭션 밖에서 읽은 것처럼 떼어 놓고, 그 사이 폴러가 사양을 맞춘다
+            entityManager.detach(stale)
+            vmRepository.findByIdAndDeletedAtIsNull(stale.id)!!.also {
+                it.applySpec(vcpu = 4, ramGb = 4, ssdGb = 20)
+                vmRepository.saveAndFlush(it)
+            }
+
+            stale.rename("새 이름")
+            assertThrows<ObjectOptimisticLockingFailureException> { vmRepository.saveAndFlush(stale) }
+        }
+
+        @Test
+        fun `노드별 대기 중인 사양 변경은 늘어나는 양만 더한다`() {
+            val creatorId = saveUser()
+            saveVm(
+                Owner.User(creatorId),
+                creatorId,
+                vcpu = 2,
+                ramGb = 4,
+                ssdGb = 20,
+                placement = VmPlacement("node-p1", 90_301, "198.51.100.71"),
+            ).also {
+                it.markActive()
+                // vCPU는 줄이고 RAM·SSD는 늘린다
+                it.requestResize(vcpu = 1, ramGb = 8, ssdGb = 30)
+                vmRepository.saveAndFlush(it)
+            }
+            // 사양 변경이 없는 VM은 세지 않는다
+            saveVm(Owner.User(creatorId), creatorId, placement = VmPlacement("node-p1", 90_302, "198.51.100.72"))
+
+            assertEquals(
+                VmNodeSpecSum("node-p1", 0, 4, 10),
+                vmRepository.sumPendingIncreaseByNode().single { it.node == "node-p1" },
+            )
         }
 
         @Test

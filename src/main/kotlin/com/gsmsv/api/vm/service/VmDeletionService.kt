@@ -32,11 +32,15 @@ private val log = KotlinLogging.logger {}
  * 3. 작업이 끝나면 [VmDeleteCompletionHandler]가 `deleted`로 남긴다. 행은 지우지 않는다
  *
  * 1·2가 실패하면 operation을 실패로 끝내고 VM은 `deleting`에 남는다. 회수하지 못한 규칙을 남긴 채 성공으로 끝내지 않는다
- * (v1의 유령 DNAT 룰 사고). 같은 `DELETE`를 다시 보내면 처음부터 다시 한다. 둘 다 선언형·멱등이라 다시 보내도 된다.
+ * (v1의 유령 DNAT 룰 사고). `DELETE`를 다시 보내면 처음부터 다시 한다. 둘 다 선언형·멱등이라 다시 보내도 된다.
+ *
+ * 단, 같은 `Idempotency-Key`로 다시 보내면 처음 접수 응답(실패한 operation)이 24시간 동안 그대로 돌아오고 다시 하지 않는다.
+ * 접수 응답은 2xx라 보관되기 때문이다 (Contracts-V2 `rules/api-rules.md` 5장). 다시 지우려면 새 키로 보낸다.
  */
 @Service
 class VmDeletionService(
     private val vmRepository: VmRepository,
+    private val operationGuard: VmOperationGuard,
     private val operationService: OperationService,
     private val networkInfraClient: NetworkInfraClient,
     private val domainService: DomainService,
@@ -59,10 +63,10 @@ class VmDeletionService(
     ): OperationAcceptedResponse<CreatedVmResource> {
         ConfirmationHeaders.requireName(confirmName, vm.name)
         if (vm.status == VmStatus.CREATING) throw BusinessException(ErrorCode.VM_NOT_READY)
+        operationGuard.lock(vm)
         if (operationService.hasUnfinished(vm, VmRules.EXCLUSIVE_OPERATIONS)) throw BusinessException(ErrorCode.OPERATION_IN_PROGRESS)
 
         vm.startDeleting()
-        // 동시 변경과 충돌하면 operation을 만들기 전에 여기서 실패한다
         vmRepository.saveAndFlush(vm)
         val operation = operationService.register(OperationType.VM_DELETE, vm, actor.userId)
         val grn = GrnParser.format(vm.owner.id, vm.id)

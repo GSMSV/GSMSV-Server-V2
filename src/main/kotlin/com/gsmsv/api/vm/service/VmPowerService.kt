@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional
  */
 @Service
 class VmPowerService(
+    private val operationGuard: VmOperationGuard,
     private val operationService: OperationService,
     private val vmInfraClient: VmInfraClient,
     private val auditRecorder: AuditRecorder,
@@ -46,6 +47,7 @@ class VmPowerService(
     ): OperationAcceptedResponse<CreatedVmResource> {
         val block = vm.powerBlock(action)
         if (block == VmBlock.NOT_READY || block == VmBlock.WRONG_STATE) throw VmRules.blocked(block)
+        operationGuard.lock(vm)
         if (operationService.hasUnfinished(vm, VmRules.EXCLUSIVE_OPERATIONS)) throw BusinessException(ErrorCode.OPERATION_IN_PROGRESS)
         block?.let { throw VmRules.blocked(it) }
 

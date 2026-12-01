@@ -30,12 +30,14 @@ import kotlin.test.assertEquals
 
 class VmDeletionServiceTest {
     private val vmRepository = mockk<VmRepository> { every { saveAndFlush(any<Vm>()) } answers { firstArg() } }
+    private val operationGuard = mockk<VmOperationGuard>(relaxed = true)
     private val operationService = mockk<OperationService>(relaxed = true)
     private val networkClient = mockk<NetworkInfraClient>()
     private val domainService = mockk<DomainService>(relaxed = true)
     private val infraClient = mockk<VmInfraClient>()
     private val auditRecorder = mockk<AuditRecorder>(relaxed = true)
-    private val service = VmDeletionService(vmRepository, operationService, networkClient, domainService, infraClient, auditRecorder)
+    private val service =
+        VmDeletionService(vmRepository, operationGuard, operationService, networkClient, domainService, infraClient, auditRecorder)
     private val actor = UserActor(USER_ID)
 
     @BeforeEach
@@ -58,6 +60,8 @@ class VmDeletionServiceTest {
         assertEquals(VmStatus.DELETING, vm.status)
         assertEquals("deleting", response.resource.status)
         verifyOrder {
+            operationGuard.lock(vm)
+            operationService.hasUnfinished(vm, VmRules.EXCLUSIVE_OPERATIONS)
             vmRepository.saveAndFlush(vm)
             operationService.register(OperationType.VM_DELETE, vm, USER_ID)
             auditRecorder.record(actor, AuditEventType.VM_DELETE, "grn:$USER_ID:${vm.id}", any())

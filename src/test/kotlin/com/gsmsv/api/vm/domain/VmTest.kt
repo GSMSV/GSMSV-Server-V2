@@ -6,6 +6,7 @@ import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class VmTest {
     @Test
@@ -42,6 +43,8 @@ class VmTest {
         vm.startDeleting()
 
         assertEquals(VmStatus.DELETING, vm.status)
+        // 삭제 중이어도 한도에 다시 세지 않도록 실패 표시가 남는다
+        assertTrue(vm.creationFailed)
     }
 
     @Test

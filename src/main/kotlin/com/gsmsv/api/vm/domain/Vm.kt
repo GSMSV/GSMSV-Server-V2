@@ -9,6 +9,7 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
+import jakarta.persistence.Version
 import java.time.Instant
 
 /**
@@ -98,9 +99,23 @@ class Vm(
     final var status: VmStatus = VmStatus.CREATING
         private set
 
+    /** 만들지 못했던 VM인지. 실패 뒤 삭제를 시작해 `DELETING`이 되어도 한도에 다시 세지 않으려고 남긴다 */
+    @Column(name = "creation_failed", nullable = false)
+    final var creationFailed: Boolean = false
+        private set
+
     /** Go가 보고한 cloud-init 완료 여부를 저장한 값이다. 목록·상세가 같은 값을 쓴다 */
     @Column(nullable = false)
     final var initialized: Boolean = false
+        private set
+
+    /**
+     * 낙관적 잠금. 로더가 돌려준 분리된 VM을 저장할 때 폴러·완료 처리·다른 요청이 그 사이 바꾼 값을 덮어쓰지 않게 한다.
+     * 늦게 커밋하는 쪽이 실패한다. 처음 저장할 때 DB가 채운다
+     */
+    @Version
+    @Column(nullable = false)
+    final var version: Long? = null
         private set
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -200,6 +215,7 @@ class Vm(
     fun markFailed() {
         check(status == VmStatus.CREATING) { "만드는 중인 VM만 실패로 바꿀 수 있습니다." }
         status = VmStatus.FAILED
+        creationFailed = true
     }
 
     fun markInitialized() {

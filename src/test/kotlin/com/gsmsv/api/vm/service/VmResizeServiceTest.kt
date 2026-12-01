@@ -31,6 +31,7 @@ import kotlin.test.assertEquals
 
 class VmResizeServiceTest {
     private val vmRepository = mockk<VmRepository> { every { saveAndFlush(any<Vm>()) } answers { firstArg() } }
+    private val operationGuard = mockk<VmOperationGuard>(relaxed = true)
     private val createLock = mockk<VmCreateLock>(relaxed = true)
     private val imageService = mockk<VmImageService>()
     private val vmService = mockk<VmService>()
@@ -41,6 +42,7 @@ class VmResizeServiceTest {
     private val service =
         VmResizeService(
             vmRepository,
+            operationGuard,
             createLock,
             imageService,
             VmQuotaGuard(vmService, QuotaProperties(personal = ResourceQuota(4, 8, 30), team = ResourceQuota(8, 16, 60))),
@@ -75,6 +77,9 @@ class VmResizeServiceTest {
         // 실제 사양은 작업이 끝난 뒤에 바뀐다
         assertEquals(listOf(2, 4, 20), listOf(vm.vcpu, vm.ramGb, vm.ssdGb))
         verifyOrder {
+            // VM 잠금 → 끝나지 않은 작업 → 생성 잠금 순서다 (교착 방지)
+            operationGuard.lock(vm)
+            operationService.hasUnfinished(vm, VmRules.EXCLUSIVE_OPERATIONS)
             createLock.lock()
             placementService.requireCapacity(NODE, VmSpecRequest(0, 4, 0))
             vmRepository.saveAndFlush(vm)
