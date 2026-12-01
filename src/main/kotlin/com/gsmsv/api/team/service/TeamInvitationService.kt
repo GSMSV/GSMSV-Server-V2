@@ -124,13 +124,17 @@ class TeamInvitationService(
         userId: String,
         token: String,
     ): AcceptInvitationResponse {
+        val tokenHash = hashToken(token)
+        val invitationSnapshot = invitationRepository.findByTokenHash(tokenHash) ?: throw BusinessException(ErrorCode.GONE)
+        val team = teamService.findByIdForUpdate(invitationSnapshot.teamId) ?: throw BusinessException(ErrorCode.GONE)
         val invitation =
-            invitationRepository.findByTokenHashForUpdate(hashToken(token))
+            invitationRepository.findByTokenHashForUpdate(tokenHash)
                 ?: throw BusinessException(ErrorCode.GONE)
         val now = Instant.now()
         if (invitation.acceptedAt != null || invitation.canceledAt != null || !invitation.expiresAt.isAfter(now)) {
             throw BusinessException(ErrorCode.GONE)
         }
+        if (team.status == TeamStatus.REJECTED) throw BusinessException(ErrorCode.GONE)
 
         val user = userService.findById(userId) ?: throw BusinessException(ErrorCode.UNAUTHENTICATED)
         if (user.email.trim().lowercase() != invitation.email.trim().lowercase()) {
@@ -139,8 +143,6 @@ class TeamInvitationService(
         if (teamService.findRole(invitation.teamId, userId) != null) {
             throw BusinessException(ErrorCode.ALREADY_MEMBER)
         }
-        val team = teamService.findById(invitation.teamId) ?: throw BusinessException(ErrorCode.GONE)
-
         teamService.addMember(team.id, userId, TeamRole.MEMBER)
         invitation.accept(now)
         return AcceptInvitationResponse(InvitationTeamResponse(team.id, team.name))

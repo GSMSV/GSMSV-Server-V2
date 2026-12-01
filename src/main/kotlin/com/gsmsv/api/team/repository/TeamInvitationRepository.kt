@@ -10,6 +10,11 @@ import org.springframework.data.repository.query.Param
 import java.time.Instant
 
 interface TeamInvitationRepository : JpaRepository<TeamInvitation, String> {
+    @Query("select invitation from TeamInvitation invitation where invitation.tokenHash = :tokenHash")
+    fun findByTokenHash(
+        @Param("tokenHash") tokenHash: String,
+    ): TeamInvitation?
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query(
         "select invitation from TeamInvitation invitation where invitation.teamId = :teamId and invitation.acceptedAt is null and invitation.canceledAt is null",
