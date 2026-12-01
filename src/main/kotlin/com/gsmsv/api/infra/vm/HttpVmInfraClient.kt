@@ -40,6 +40,34 @@ class HttpVmInfraClient(
             responseType = InfraJobAccepted::class.java,
         )
 
+    override fun powerVm(
+        vmId: String,
+        action: InfraVmPowerAction,
+        idempotencyKey: String,
+    ): InfraJobAccepted =
+        caller.post(
+            operation = "vm.power",
+            uri = "/vms/{vmId}/power",
+            uriVariables = mapOf("vmId" to vmId),
+            headers = mapOf(IDEMPOTENCY_KEY to idempotencyKey),
+            body = InfraVmPowerRequest(action),
+            responseType = InfraJobAccepted::class.java,
+        )
+
+    override fun resizeVm(
+        vmId: String,
+        request: InfraVmResizeRequest,
+        idempotencyKey: String,
+    ): InfraJobAccepted =
+        caller.patch(
+            operation = "vm.resize",
+            uri = "/vms/{vmId}/spec",
+            uriVariables = mapOf("vmId" to vmId),
+            headers = mapOf(IDEMPOTENCY_KEY to idempotencyKey),
+            body = request,
+            responseType = InfraJobAccepted::class.java,
+        )
+
     override fun getVm(vmId: String): InfraVmState? =
         caller.getOrNull(
             operation = "vm.get",

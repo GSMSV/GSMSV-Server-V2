@@ -57,6 +57,25 @@ class GoApiCaller(
                 .body(responseType)
         } ?: throw syncFailed(operation, "빈 응답")
 
+    /** 명령형 작업의 부분 변경 요청 (사양 바꾸기). 헤더는 [post]와 같다 */
+    fun <T : Any> patch(
+        operation: String,
+        uri: String,
+        uriVariables: Map<String, Any>,
+        headers: Map<String, String>,
+        body: Any,
+        responseType: Class<T>,
+    ): T =
+        call(operation, notFoundAsNull = false) {
+            restClient
+                .patch()
+                .uri(uri, uriVariables)
+                .headers { h -> headers.forEach { (name, value) -> h.set(name, value) } }
+                .body(body)
+                .retrieve()
+                .body(responseType)
+        } ?: throw syncFailed(operation, "빈 응답")
+
     /** 지우기 요청. Go가 404로 답하면 null이다 (지울 대상이 이미 없다) */
     fun <T : Any> deleteOrNull(
         operation: String,

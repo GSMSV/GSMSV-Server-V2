@@ -33,4 +33,6 @@ data class VmLiveState(
     val cpuPercent: Double,
     val memoryPercent: Double,
     val uptimeSec: Long,
+    /** 사양 변경으로 바꾼 vCPU·메모리가 다시 켜기를 기다린다 (Internal `VmState.restart_required`) */
+    val restartRequired: Boolean = false,
 )

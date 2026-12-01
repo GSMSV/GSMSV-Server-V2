@@ -1,15 +1,16 @@
 package com.gsmsv.api.infra.vm
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.annotation.JsonValue
 import com.gsmsv.api.infra.job.InfraJobAccepted
 import java.time.Instant
 
 /**
- * Go VM 내부 API 클라이언트 (Internal 13.1 VM 만들기, 13.2 VM 지우기, VM 실제 상태).
+ * Go VM 내부 API 클라이언트 (Internal 13.1 VM 만들기, 13.2 VM 지우기, 13.3 전원, 13.4 사양 바꾸기, VM 실제 상태).
  *
- * 칸 이름은 Contracts-V2 `openapi/internal.yaml`(PR #28)을 따른다.
- * 전원(13.3)·사양(13.4)·스냅샷(13.5)은 명세가 생기면 이 인터페이스에 더한다.
+ * 칸 이름은 Contracts-V2 `openapi/internal.yaml`을 따른다. 스냅샷(13.5)은 그 기능을 만들 때 더한다.
  *
  * 노드 선택과 VM 번호(`vmid`) 후보는 Server가 정해 넘긴다 (경계 4장 레드라인). 클론 대기 줄은 Infra가 맡는다.
  * 권한 판단은 하지 않는다. 호출은 로더를 통과한 service에서만 한다.
@@ -35,9 +36,52 @@ interface VmInfraClient {
         idempotencyKey: String,
     ): InfraJobAccepted?
 
-    /** Proxmox에 있는 VM의 지금 상태. 작업 기록을 잃었을 때 operation을 마무리하는 데 쓴다. 없으면 null이다 */
+    /**
+     * 전원 작업을 맡긴다. 이미 그 상태면 Infra가 바로 성공으로 끝낸다. 만료·초기 설정 같은 사용 규칙은 부르는 쪽이 먼저 판단한다.
+     * 끝나지 않은 작업이나 Proxmox 잠금이 있으면 409(`CONFLICT`)다.
+     */
+    fun powerVm(
+        vmId: String,
+        action: InfraVmPowerAction,
+        idempotencyKey: String,
+    ): InfraJobAccepted
+
+    /**
+     * 사양 바꾸기 작업을 맡긴다. [request]에는 바꿀 칸만 넣고, 값은 바꾼 뒤의 크기다.
+     * 켜진 VM의 vCPU·메모리는 다시 켤 때 적용된다 ([InfraVmState.restartRequired]).
+     * 디스크를 줄이면 422(`DISK_SHRINK_NOT_ALLOWED`), 끝나지 않은 작업이 있으면 409(`CONFLICT`)다.
+     */
+    fun resizeVm(
+        vmId: String,
+        request: InfraVmResizeRequest,
+        idempotencyKey: String,
+    ): InfraJobAccepted
+
+    /** Proxmox에 있는 VM의 지금 상태. 작업 기록을 잃었거나 사양 변경이 끝났을 때 실제 값을 맞추는 데 쓴다. 없으면 null이다 */
     fun getVm(vmId: String): InfraVmState?
 }
+
+/** Infra `VmPowerRequest.action` */
+enum class InfraVmPowerAction(
+    @get:JsonValue val wire: String,
+) {
+    START("start"),
+    STOP("stop"),
+    SHUTDOWN("shutdown"),
+    REBOOT("reboot"),
+}
+
+data class InfraVmPowerRequest(
+    @param:JsonProperty("action") val action: InfraVmPowerAction,
+)
+
+/** Infra `VmSpecRequest`. 바꾸지 않는 칸은 null로 두고 보내지 않는다 */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class InfraVmResizeRequest(
+    @param:JsonProperty("vcpu") val vcpu: Int? = null,
+    @param:JsonProperty("memory_mb") val memoryMb: Int? = null,
+    @param:JsonProperty("ssd_gb") val ssdGb: Int? = null,
+)
 
 data class InfraVmCreateRequest(
     @param:JsonProperty("id") val id: String,
@@ -78,4 +122,6 @@ data class InfraVmState(
     /** Infra가 만들기를 끝까지 마쳤다는 표시를 남겼는지. 잠금 없이 false면 만들다 만 VM이다 */
     @param:JsonProperty("provisioned") val provisioned: Boolean,
     @param:JsonProperty("observed_at") val observedAt: Instant,
+    /** 켜진 채로 바꾼 vCPU·메모리가 다시 켜기를 기다린다 (13.4). 전원 `reboot`나 끈 뒤 `start`로 풀린다 */
+    @param:JsonProperty("restart_required") val restartRequired: Boolean = false,
 )

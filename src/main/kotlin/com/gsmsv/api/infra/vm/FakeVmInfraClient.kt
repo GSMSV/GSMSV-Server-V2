@@ -37,8 +37,22 @@ class FakeVmInfraClient(
         val idempotencyKey: String,
     )
 
+    data class PowerCall(
+        val vmId: String,
+        val action: InfraVmPowerAction,
+        val idempotencyKey: String,
+    )
+
+    data class ResizeCall(
+        val vmId: String,
+        val request: InfraVmResizeRequest,
+        val idempotencyKey: String,
+    )
+
     val createCalls: MutableList<CreateCall> = CopyOnWriteArrayList()
     val deleteCalls: MutableList<DeleteCall> = CopyOnWriteArrayList()
+    val powerCalls: MutableList<PowerCall> = CopyOnWriteArrayList()
+    val resizeCalls: MutableList<ResizeCall> = CopyOnWriteArrayList()
 
     private val vms = ConcurrentHashMap<String, InfraVmState>()
     private val accepted = ConcurrentHashMap<String, InfraJobAccepted>()
@@ -50,6 +64,8 @@ class FakeVmInfraClient(
     fun reset() {
         createCalls.clear()
         deleteCalls.clear()
+        powerCalls.clear()
+        resizeCalls.clear()
         vms.clear()
         accepted.clear()
         failure.set(null)
@@ -90,6 +106,51 @@ class FakeVmInfraClient(
         deleteCalls += DeleteCall(vmId, idempotencyKey)
         vms.remove(vmId) ?: return null
         return accept(idempotencyKey, type = "vm.delete", resourceId = vmId, lastStage = "running")
+    }
+
+    /** 이미 그 상태여도 성공으로 끝낸다. 모의 구현이라 켜진 VM의 vCPU·메모리 적용 대기는 다시 켤 때 바로 푼다 */
+    override fun powerVm(
+        vmId: String,
+        action: InfraVmPowerAction,
+        idempotencyKey: String,
+    ): InfraJobAccepted {
+        failure.get()?.let { throw it }
+        accepted[idempotencyKey]?.let { return it }
+        val state = vms[vmId] ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+
+        powerCalls += PowerCall(vmId, action, idempotencyKey)
+        val power =
+            when (action) {
+                InfraVmPowerAction.START, InfraVmPowerAction.REBOOT -> VmPower.RUNNING
+                InfraVmPowerAction.STOP, InfraVmPowerAction.SHUTDOWN -> VmPower.STOPPED
+            }
+        vms[vmId] = state.copy(power = power, restartRequired = false, observedAt = Instant.now(clock))
+        return accept(idempotencyKey, type = "vm.power", resourceId = vmId, lastStage = "running")
+    }
+
+    /** 디스크를 줄이면 Infra처럼 접수 전에 거절한다. 켜진 VM의 vCPU·메모리를 바꾸면 다시 켜기를 기다리는 것으로 둔다 */
+    override fun resizeVm(
+        vmId: String,
+        request: InfraVmResizeRequest,
+        idempotencyKey: String,
+    ): InfraJobAccepted {
+        failure.get()?.let { throw it }
+        accepted[idempotencyKey]?.let { return it }
+        val state = vms[vmId] ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+        if (request.ssdGb != null && request.ssdGb < state.ssdGb) throw BusinessException(ErrorCode.GATEWAY_SYNC_FAILED)
+
+        resizeCalls += ResizeCall(vmId, request, idempotencyKey)
+        val cpuOrMemoryChanged =
+            (request.vcpu != null && request.vcpu != state.vcpu) || (request.memoryMb != null && request.memoryMb != state.memoryMb)
+        vms[vmId] =
+            state.copy(
+                vcpu = request.vcpu ?: state.vcpu,
+                memoryMb = request.memoryMb ?: state.memoryMb,
+                ssdGb = request.ssdGb ?: state.ssdGb,
+                restartRequired = state.restartRequired || (cpuOrMemoryChanged && state.power == VmPower.RUNNING),
+                observedAt = Instant.now(clock),
+            )
+        return accept(idempotencyKey, type = "vm.resize", resourceId = vmId, lastStage = "running")
     }
 
     override fun getVm(vmId: String): InfraVmState? {

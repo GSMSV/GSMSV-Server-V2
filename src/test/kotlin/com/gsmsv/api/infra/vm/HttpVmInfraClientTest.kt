@@ -142,6 +142,60 @@ class HttpVmInfraClientTest {
     }
 
     @Test
+    fun `VM 실제 상태의 재시작 대기 표시를 읽는다`() {
+        server
+            .expect(requestTo("http://go.test/vms/$VM_ID"))
+            .andRespond(
+                withSuccess(
+                    """
+                    {"id":"$VM_ID","node":"node-a","vmid":101,"power":"running","vcpu":4,"memory_mb":8192,
+                     "ssd_gb":40,"lock":null,"provisioned":true,"restart_required":true,"observed_at":"2026-11-14T09:00:05Z"}
+                    """.trimIndent(),
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        assertEquals(true, client.getVm(VM_ID)?.restartRequired)
+    }
+
+    @Test
+    fun `전원은 멱등 키와 함께 동작을 소문자로 POST한다`() {
+        server
+            .expect(requestTo("http://go.test/vms/$VM_ID/power"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header("Idempotency-Key", OPERATION_ID))
+            .andExpect(content().json("""{"action":"shutdown"}""", true))
+            .andRespond(
+                withStatus(HttpStatus.ACCEPTED)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"job_id":"job-9q8w7e6r5t4y","status":"queued","queue_position":0}"""),
+            )
+
+        val accepted = client.powerVm(VM_ID, InfraVmPowerAction.SHUTDOWN, OPERATION_ID)
+
+        assertEquals(InfraJobAccepted("job-9q8w7e6r5t4y", "queued", 0), accepted)
+        server.verify()
+    }
+
+    @Test
+    fun `사양 바꾸기는 바뀌는 칸만 PATCH로 보낸다`() {
+        server
+            .expect(requestTo("http://go.test/vms/$VM_ID/spec"))
+            .andExpect(method(HttpMethod.PATCH))
+            .andExpect(header("Idempotency-Key", OPERATION_ID))
+            .andExpect(content().json("""{"memory_mb":8192,"ssd_gb":40}""", true))
+            .andRespond(
+                withStatus(HttpStatus.ACCEPTED)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"job_id":"job-3e4r5t6y7v8p","status":"queued","queue_position":0}"""),
+            )
+
+        client.resizeVm(VM_ID, InfraVmResizeRequest(memoryMb = 8192, ssdGb = 40), OPERATION_ID)
+
+        server.verify()
+    }
+
+    @Test
     fun `VM이 Infra에 없으면 실제 상태는 null이다`() {
         server.expect(requestTo("http://go.test/vms/$VM_ID")).andRespond(withStatus(HttpStatus.NOT_FOUND))
 
