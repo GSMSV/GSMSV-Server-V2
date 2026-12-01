@@ -1,0 +1,182 @@
+package com.gsmsv.api.app.controller
+
+import com.gsmsv.api.app.domain.App
+import com.gsmsv.api.app.domain.AppService
+import com.gsmsv.api.app.domain.AppServiceSource
+import com.gsmsv.api.app.domain.AppServiceType
+import com.gsmsv.api.app.dto.ServiceDetailResponse
+import com.gsmsv.api.app.dto.ServiceSourceResponse
+import com.gsmsv.api.app.dto.ServiceSummaryResponse
+import com.gsmsv.api.app.repository.AppResourceReader
+import com.gsmsv.api.app.repository.AppServiceResourceReader
+import com.gsmsv.api.app.service.AppServiceQueryService
+import com.gsmsv.api.global.authorization.Action
+import com.gsmsv.api.global.authorization.LoadedSubResource
+import com.gsmsv.api.global.authorization.Owner
+import com.gsmsv.api.global.authorization.ServiceResourceLoader
+import com.gsmsv.api.global.authorization.SubResourceLoader
+import com.gsmsv.api.global.authorization.UserActor
+import com.gsmsv.api.global.exception.BusinessException
+import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.response.CursorPage
+import com.gsmsv.api.support.ApiWebMvcTest
+import com.gsmsv.api.support.TestTokens
+import com.gsmsv.api.support.bearer
+import com.ninjasquad.springmockk.MockkBean
+import io.mockk.every
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import java.time.Instant
+
+@ApiWebMvcTest(AppServiceController::class)
+class AppServiceControllerTest(
+    @Autowired private val mockMvc: MockMvc,
+    @Autowired private val tokens: TestTokens,
+) {
+    @MockkBean
+    private lateinit var loader: ServiceResourceLoader
+
+    @MockkBean
+    private lateinit var subResourceLoader: SubResourceLoader
+
+    @MockkBean
+    private lateinit var appReader: AppResourceReader
+
+    @MockkBean
+    private lateinit var serviceReader: AppServiceResourceReader
+
+    @MockkBean
+    private lateinit var queryService: AppServiceQueryService
+
+    @Test
+    fun `서비스 목록은 로더를 통과한 앱으로 조회하고 snake_case로 돌려준다`() {
+        val app = app()
+        every { loader.load(UserActor(ME), GRN, Action.VIEW, appReader) } returns app
+        every { queryService.list(app, any()) } returns
+            CursorPage(
+                listOf(
+                    ServiceSummaryResponse(
+                        id = "service-6b1n5m9k",
+                        name = "backend",
+                        type = "web",
+                        status = "active",
+                        source = ServiceSourceResponse.Archive,
+                        createdAt = Instant.parse("2026-10-29T09:00:00Z"),
+                        updatedAt = Instant.parse("2026-10-29T09:00:00Z"),
+                    ),
+                ),
+                null,
+            )
+
+        mockMvc
+            .get("/api/v2/apps/$GRN/services") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.items[0].id") { value("service-6b1n5m9k") }
+                jsonPath("$.items[0].type") { value("web") }
+                jsonPath("$.items[0].status") { value("active") }
+                jsonPath("$.items[0].source.type") { value("archive") }
+                jsonPath("$.items[0].created_at") { value("2026-10-29T09:00:00Z") }
+                jsonPath("$.next_cursor") { value(null) }
+            }
+    }
+
+    @Test
+    fun `볼 수 없는 앱의 서비스 목록은 404다`() {
+        every { loader.load(UserActor(ME), GRN, Action.VIEW, appReader) } throws BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+
+        mockMvc
+            .get("/api/v2/apps/$GRN/services") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isNotFound() }
+                jsonPath("$.code") { value("RESOURCE_NOT_FOUND") }
+            }
+    }
+
+    @Test
+    fun `목록도 토큰이 없으면 401이다`() {
+        mockMvc.get("/api/v2/apps/$GRN/services").andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `서비스 상세는 GitHub 소스와 permissions를 snake_case로 돌려준다`() {
+        val app = app()
+        val service = service(app)
+        val loaded = LoadedSubResource(app, service)
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, SERVICE_ID, Action.VIEW, appReader, serviceReader)
+        } returns loaded
+        every { queryService.get(UserActor(ME), app, service) } returns
+            ServiceDetailResponse(
+                id = SERVICE_ID,
+                name = "backend",
+                type = "web",
+                status = "active",
+                source = ServiceSourceResponse.Github("ghc-4p8w2k9m1xza", "example-org/welcome", "backend", listOf("backend/**")),
+                startCommand = null,
+                isPublic = true,
+                subdomain = "welcome-api",
+                healthcheckPath = "/actuator/health",
+                preDeployCommand = null,
+                preDeployTimeoutSec = 600,
+                createdAt = Instant.parse("2026-10-29T09:00:00Z"),
+                updatedAt = Instant.parse("2026-10-29T09:00:00Z"),
+                permissions = mapOf("view" to true, "update" to true, "delete" to true),
+            )
+
+        mockMvc
+            .get("/api/v2/apps/$GRN/services/$SERVICE_ID") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.id") { value(SERVICE_ID) }
+                jsonPath("$.source.type") { value("github") }
+                jsonPath("$.source.connection_id") { value("ghc-4p8w2k9m1xza") }
+                jsonPath("$.public") { value(true) }
+                jsonPath("$.subdomain") { value("welcome-api") }
+                jsonPath("$.permissions.view") { value(true) }
+                jsonPath("$.permissions.delete") { value(true) }
+            }
+    }
+
+    @Test
+    fun `다른 앱의 서비스 id면 404다`() {
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, SERVICE_ID, Action.VIEW, appReader, serviceReader)
+        } throws BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+
+        mockMvc
+            .get("/api/v2/apps/$GRN/services/$SERVICE_ID") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isNotFound() }
+                jsonPath("$.code") { value("RESOURCE_NOT_FOUND") }
+            }
+    }
+
+    @Test
+    fun `GRN 형식이 틀리면 400 INVALID_GRN이다`() {
+        mockMvc
+            .get("/api/v2/apps/grn:$ME:app-short/services") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_GRN") }
+            }
+    }
+
+    @Test
+    fun `상세도 토큰이 없으면 401이다`() {
+        mockMvc.get("/api/v2/apps/$GRN/services/$SERVICE_ID").andExpect { status { isUnauthorized() } }
+    }
+
+    private fun app() = App(APP_ID, "앱", Owner.User(ME), ME, Instant.parse("2027-01-01T00:00:00Z"))
+
+    private fun service(app: App) = AppService(SERVICE_ID, app, "backend", AppServiceType.WEB, AppServiceSource.Archive, isPublic = true)
+
+    companion object {
+        private const val ME = "user-a1b2c3d4e5f6"
+        private const val APP_ID = "app-5r8t2y6w3kqm"
+        private const val GRN = "grn:$ME:$APP_ID"
+        private const val SERVICE_ID = "service-6b1n5m9k"
+    }
+}
