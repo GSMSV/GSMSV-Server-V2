@@ -134,7 +134,7 @@ class TeamMemberServiceTest {
 
         val exception = assertFailsWith<BusinessException> { service.changeRole(actor, team.id, leader.id, "member") }
 
-        assertEquals(ErrorCode.CANNOT_REMOVE_LEADER, exception.errorCode)
+        assertEquals(ErrorCode.CONFLICT, exception.errorCode)
         assertEquals("팀장 역할은 팀장 이전 API로 변경해야 합니다.", exception.message)
         assertEquals(TeamRole.LEADER, leader.role)
         verify(exactly = 0) { auditRecorder.record(any(), any(), any(), any()) }

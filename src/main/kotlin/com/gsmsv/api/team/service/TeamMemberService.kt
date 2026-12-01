@@ -116,7 +116,7 @@ class TeamMemberService(
             )
         if (member.role == TeamRole.LEADER) {
             throw BusinessException(
-                ErrorCode.CANNOT_REMOVE_LEADER,
+                ErrorCode.CONFLICT,
                 message = "팀장 역할은 팀장 이전 API로 변경해야 합니다.",
             )
         }
