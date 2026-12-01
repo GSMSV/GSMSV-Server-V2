@@ -24,7 +24,11 @@ class TeamDissolutionPoller(
     @Scheduled(fixedDelayString = "PT5S")
     fun poll() {
         operationRepository.findAllByTypeAndFinishedAtIsNull(OperationType.TEAM_DISSOLVE).forEach {
-            processor.process(it.id)
+            try {
+                processor.process(it.id)
+            } catch (exception: Exception) {
+                dissolutionLog.error(exception) { "팀 해체 operation 처리 실패: ${it.id}" }
+            }
         }
     }
 }
@@ -61,10 +65,14 @@ class TeamDissolutionProcessor(
             return
         }
         val childOperations =
-            latestChildren
-                .mapNotNull { it.childOperationId }
-                .mapNotNull { operationRepository.findById(it).orElse(null) }
-        if (childOperations.size != latestChildren.size || childOperations.any { it.finishedAt == null }) return
+            latestChildren.mapNotNull { child ->
+                child.childOperationId?.let { operationRepository.findById(it).orElse(null) }
+            }
+        if (childOperations.size != latestChildren.size) {
+            operationService.finishWithoutJob(operationId, FAILED_ERROR)
+            return
+        }
+        if (childOperations.any { it.finishedAt == null }) return
         if (childOperations.any { it.status.name != "SUCCEEDED" }) {
             operationService.finishWithoutJob(operationId, FAILED_ERROR)
             return

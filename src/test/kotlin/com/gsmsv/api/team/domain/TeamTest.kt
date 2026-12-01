@@ -60,6 +60,22 @@ class TeamTest {
         assertFailsWith<IllegalStateException> { team.requestDissolution() }
     }
 
+    @Test
+    fun `승인되지 않은 팀 상태에서는 해체 요청을 거부한다`() {
+        listOf(
+            TeamStatus.PENDING,
+            TeamStatus.REJECTED,
+            TeamStatus.DISSOLUTION_REQUESTED,
+            TeamStatus.DISSOLVING,
+            TeamStatus.DISSOLVED,
+        ).forEach { status ->
+            val team = Team(TEAM_ID, "테스트 팀", status)
+
+            assertFailsWith<IllegalStateException> { team.requestDissolution() }
+            assertEquals(status, team.status)
+        }
+    }
+
     companion object {
         private const val TEAM_ID = "team-c3d4e5f6g7h8"
     }

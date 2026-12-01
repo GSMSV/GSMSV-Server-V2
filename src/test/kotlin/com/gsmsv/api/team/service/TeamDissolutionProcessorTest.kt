@@ -127,6 +127,28 @@ class TeamDissolutionProcessorTest {
         verify(exactly = 0) { memberRepository.deleteAll(any<List<TeamMember>>()) }
     }
 
+    @Test
+    fun `하위 operation 레코드가 사라지면 상위 작업을 실패 처리한다`() {
+        val parent = operation("op-parent-1234", null)
+        val child =
+            TeamDissolutionChild(
+                "op-parent-1234:vm-a1234567",
+                parent.id,
+                "vm",
+                "vm-a1234567",
+                "op-child-1234",
+            )
+        val team = Team(TEAM_ID, "test", TeamStatus.DISSOLVING)
+        mockBase(parent, team, child)
+        every { operationRepository.findById(child.childOperationId!!) } returns Optional.empty()
+
+        processor.process(parent.id)
+
+        assertEquals(TeamStatus.DISSOLVING, team.status)
+        verify { operationService.finishWithoutJob(parent.id, any()) }
+        verify(exactly = 0) { memberRepository.deleteAll(any<List<TeamMember>>()) }
+    }
+
     private fun mockBase(
         parent: Operation,
         team: Team,

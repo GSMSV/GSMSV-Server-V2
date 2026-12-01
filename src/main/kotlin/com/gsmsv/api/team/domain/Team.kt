@@ -69,8 +69,8 @@ class Team(
     }
 
     fun requestDissolution() {
-        check(status != TeamStatus.DISSOLUTION_REQUESTED) {
-            "이미 해체 요청 또는 처리 중인 팀입니다."
+        check(status == TeamStatus.APPROVED) {
+            "승인된 팀만 해체를 요청할 수 있습니다."
         }
         status = TeamStatus.DISSOLUTION_REQUESTED
     }

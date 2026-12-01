@@ -4,7 +4,6 @@ import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.audit.domain.AuditEventType
 import com.gsmsv.api.audit.service.AuditRecorder
 import com.gsmsv.api.database.service.DatabaseResourceReader
-import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.OwnedResource
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.RequestActor
