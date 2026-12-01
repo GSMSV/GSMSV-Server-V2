@@ -21,6 +21,7 @@ enum class NotificationCategory(
 
     TEAM_APPROVED(NotificationGroup.TEAM, NotificationKind.INFO),
     TEAM_REJECTED(NotificationGroup.TEAM, NotificationKind.WARNING),
+    TEAM_DISSOLUTION_REQUESTED(NotificationGroup.TEAM, NotificationKind.WARNING),
     TEAM_RESOURCE_DELETED(NotificationGroup.TEAM, NotificationKind.INFO),
 
     RESOURCE_CREATED(NotificationGroup.RESOURCE, NotificationKind.INFO),

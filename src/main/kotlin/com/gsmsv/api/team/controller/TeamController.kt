@@ -17,9 +17,12 @@ import com.gsmsv.api.team.dto.InviteMemberResponse
 import com.gsmsv.api.team.dto.ResubmitTeamRequest
 import com.gsmsv.api.team.dto.ResubmitTeamResponse
 import com.gsmsv.api.team.dto.TeamDetailResponse
+import com.gsmsv.api.team.dto.TeamDissolutionPreviewResponse
+import com.gsmsv.api.team.dto.TeamDissolutionRequestResponse
 import com.gsmsv.api.team.dto.TeamSummaryResponse
 import com.gsmsv.api.team.dto.TeamUsageResponse
 import com.gsmsv.api.team.service.TeamApiService
+import com.gsmsv.api.team.service.TeamDissolutionService
 import com.gsmsv.api.team.service.TeamInvitationService
 import com.gsmsv.api.team.service.TeamService
 import com.gsmsv.api.team.service.TeamUsageService
@@ -44,7 +47,31 @@ class TeamController(
     private val permissionsResolver: PermissionsResolver,
     private val teamInvitationService: TeamInvitationService,
     private val teamUsageService: TeamUsageService,
+    private val teamDissolutionService: TeamDissolutionService,
 ) {
+    @RequirePermission(Action.DISBAND_TEAM)
+    @GetMapping("/{team_id}/dissolution-preview")
+    fun previewDissolution(
+        @CurrentUser user: AuthenticatedUser,
+        @PathVariable("team_id") teamId: String,
+    ): TeamDissolutionPreviewResponse {
+        val actor = user.toActor()
+        val team = teamLoader.load(actor, teamId, Action.DISBAND_TEAM, teamService)
+        return teamDissolutionService.preview(actor, team)
+    }
+
+    @RequirePermission(Action.DISBAND_TEAM)
+    @PostMapping("/{team_id}/dissolution-request")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun requestDissolution(
+        @CurrentUser user: AuthenticatedUser,
+        @PathVariable("team_id") teamId: String,
+    ): TeamDissolutionRequestResponse {
+        val actor = user.toActor()
+        val team = teamLoader.load(actor, teamId, Action.DISBAND_TEAM, teamService)
+        return teamDissolutionService.request(actor, team)
+    }
+
     @RequirePermission(Action.INVITE_MEMBER)
     @PostMapping("/{team_id}/invitations")
     @ResponseStatus(HttpStatus.ACCEPTED)
