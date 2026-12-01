@@ -87,6 +87,26 @@ class DomainService(
         return CreateDomainResponse(id = domain.id, url = urlOf(domain.subdomain), syncStatus = domain.syncStatus.wire)
     }
 
+    /**
+     * DB의 활성 도메인 전체로 라우트를 다시 보낸다. VM 삭제가 그 VM의 라우트를 회수할 때 부른다.
+     * 삭제 중인 VM은 활성 목록에서 빠지므로([VmService.internalIpsOf]) 그 VM의 라우트가 사라진다.
+     *
+     * 반영 실패는 부르는 쪽이 받아 처리한다(VM 삭제는 작업을 실패로 남긴다). 그래서 이 예외로 바깥 트랜잭션을 되돌리게 표시하지 않는다.
+     *
+     * @throws BusinessException 반영 실패는 502 `GATEWAY_SYNC_FAILED`, 503 `UPSTREAM_UNAVAILABLE`
+     */
+    @Transactional(noRollbackFor = [BusinessException::class])
+    fun resyncRoutes() {
+        routeLock.lock()
+        syncAllRoutes()
+    }
+
+    /** 지워진 VM의 도메인 기록을 지워 서브도메인을 다시 쓸 수 있게 한다. 라우트는 VM 삭제가 먼저 회수한다 */
+    @Transactional
+    fun removeAllOf(vm: Vm) {
+        domainRepository.deleteAllByVmId(vm.id)
+    }
+
     /** DB의 활성 도메인 전체로 라우트를 교체하고, 반영된 도메인을 `synced`로 바꾼다 */
     private fun syncAllRoutes() {
         val domains = domainRepository.findAllByOrderByCreatedAtAscIdAsc()
