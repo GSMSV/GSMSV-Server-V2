@@ -70,6 +70,9 @@ enum class Action(
 
     /** 관리자 인프라 현황 조회 (11.13~11.15). 특정 자원이 아니라 플랫폼 전체가 대상이다 */
     VIEW_INFRA(Grant.ADMIN_ONLY),
+
+    /** 감사 로그 조회 (11.18). 계약의 동작 이름은 `admin_audit_read`다 */
+    VIEW_AUDIT_LOG(Grant.ADMIN_ONLY),
     ;
 
     /**

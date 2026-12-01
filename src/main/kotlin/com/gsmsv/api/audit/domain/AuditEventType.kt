@@ -27,4 +27,14 @@ enum class AuditEventType {
     /** VM 사양 변경을 맡겼다 */
     VM_RESIZE,
     VM_DELETE,
+    ;
+
+    /** API에 보이는 이름. 계약 audit 명세의 `AuditEventType`은 소문자 snake_case다 */
+    val value: String
+        get() = name.lowercase()
+
+    companion object {
+        /** API 이름으로 찾는다. 없는 이름이면 null */
+        fun fromValue(value: String): AuditEventType? = entries.find { it.value == value }
+    }
 }
