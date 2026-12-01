@@ -82,6 +82,7 @@ class VmQueryService(
             internalIp = vm.internalIp,
             purpose = vm.purpose,
             initialized = vm.initialized,
+            restartRequired = live.usage?.restartRequired ?: false,
             // SSH 포트포워딩 기능이 아직 없어 저장된 `kind: ssh` 규칙도 없다
             ssh = null,
             // 자동 스냅샷 설정은 스냅샷 기능과 함께 저장한다. 그전까지는 꺼진 것으로 본다

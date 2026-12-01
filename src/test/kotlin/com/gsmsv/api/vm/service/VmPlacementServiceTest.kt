@@ -75,6 +75,30 @@ class VmPlacementServiceTest {
     }
 
     @Test
+    fun `사양 변경은 그 VM이 있는 노드에 늘어나는 양이 들어가는지만 본다`() {
+        // node-b는 넉넉하지만 VM은 노드를 옮기지 않는다
+        every { nodeClient.listNodes(true) } returns
+            listOf(node("node-a", memoryMb = 8_192, usedMemoryMb = 6_144), node("node-b", memoryMb = 65_536))
+
+        service.requireCapacity("node-a", VmSpecRequest(vcpu = 0, ramGib = 1, ssdGib = 0))
+        assertEquals(
+            ErrorCode.NO_NODE_CAPACITY,
+            assertThrows<BusinessException> { service.requireCapacity("node-a", VmSpecRequest(0, 4, 0)) }.errorCode,
+        )
+        assertEquals(
+            ErrorCode.NO_NODE_CAPACITY,
+            assertThrows<BusinessException> { service.requireCapacity("node-gone", VmSpecRequest(0, 1, 0)) }.errorCode,
+        )
+    }
+
+    @Test
+    fun `사양 변경으로 늘어나는 자원이 없으면 노드 현황을 묻지 않는다`() {
+        service.requireCapacity("node-a", VmSpecRequest(0, 0, 0))
+
+        verify(exactly = 0) { nodeClient.listNodes(any()) }
+    }
+
+    @Test
     fun `닿지 않거나 값을 모르는 노드는 고르지 않는다`() {
         every { nodeClient.listNodes(true) } returns
             listOf(node("node-a").copy(online = false), node("node-b").copy(total = null))

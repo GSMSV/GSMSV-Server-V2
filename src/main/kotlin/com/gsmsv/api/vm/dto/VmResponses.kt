@@ -41,6 +41,8 @@ data class VmDetailResponse(
     val internalIp: String?,
     val purpose: String?,
     val initialized: Boolean,
+    /** 사양 변경으로 바꾼 vCPU·RAM이 다시 켜기를 기다린다. 실시간 값을 받지 못했으면 false다 */
+    val restartRequired: Boolean,
     val ssh: VmSshResponse?,
     val autoSnapshot: Boolean,
     val snapshots: List<Nothing>,

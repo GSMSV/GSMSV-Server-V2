@@ -99,6 +99,41 @@ class VmPersistenceTest
         }
 
         @Test
+        fun `끝나지 않은 사양 변경은 자원마다 지금 값과 목표 값 중 큰 쪽으로 세고, 끝나면 실제 사양을 저장한다`() {
+            val creatorId = saveUser()
+            val vm =
+                saveVm(Owner.User(creatorId), creatorId, vcpu = 2, ramGb = 4, ssdGb = 20).also {
+                    it.markActive("198.51.100.50")
+                    // vCPU는 줄이고 RAM·SSD는 늘린다
+                    it.requestResize(vcpu = 1, ramGb = 8, ssdGb = 30)
+                    vmRepository.saveAndFlush(it)
+                }
+
+            assertEquals(VmUsage(vcpu = 2, ramGib = 8, ssdGib = 30), vmService.personalUsage(creatorId))
+
+            vm.applySpec(vcpu = 1, ramGb = 8, ssdGb = 30)
+            vmRepository.saveAndFlush(vm)
+            val saved = vmRepository.findByIdAndDeletedAtIsNull(vm.id)!!
+            assertEquals(listOf(1, 8, 30), listOf(saved.vcpu, saved.ramGb, saved.ssdGb))
+            assertEquals(null, saved.pendingRamGb)
+            assertEquals(VmUsage(vcpu = 1, ramGib = 8, ssdGib = 30), vmService.personalUsage(creatorId))
+        }
+
+        @Test
+        fun `라우트용 내부 IP 조회는 삭제 중인 VM을 뺀다`() {
+            val creatorId = saveUser()
+            val active = saveVm(Owner.User(creatorId), creatorId).also { it.markActive("198.51.100.60") }
+            val deleting =
+                saveVm(Owner.User(creatorId), creatorId).also {
+                    it.markActive("198.51.100.61")
+                    it.startDeleting()
+                }
+            vmRepository.saveAllAndFlush(listOf(active, deleting))
+
+            assertEquals(mapOf(active.id to "198.51.100.60"), vmService.internalIpsOf(listOf(active.id, deleting.id)))
+        }
+
+        @Test
         fun `VM이 없는 소유자의 사용량은 0이다`() {
             assertEquals(TeamVmUsage(0, 0, 0), teamUsageReader.readUsage(IdGenerator.teamId()))
         }

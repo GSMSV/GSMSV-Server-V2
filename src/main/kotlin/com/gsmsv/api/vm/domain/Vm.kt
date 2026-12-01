@@ -14,7 +14,8 @@ import java.time.Instant
 /**
  * 사용자가 만든 가상 머신 1대 (인스턴스 6번). GRN이 있는 서비스 자원이다.
  *
- * 소유자와 사양은 만든 뒤 바꾸지 않는다. 삭제해도 행은 지우지 않고 [deletedAt]만 남긴다.
+ * 소유자는 만든 뒤 바꾸지 않는다. 사양은 사양 변경 작업이 끝난 뒤 가상화 서버의 실제 값으로만 바꾼다 ([applySpec]).
+ * 삭제해도 행은 지우지 않고 [deletedAt]만 남긴다.
  * 전원·CPU·메모리 사용률·가동 시간은 저장하지 않는다.
  * 초기 비밀번호는 암호화한 값만 가진다. 평문은 이 객체 밖에서 암호화한 뒤 넘긴다.
  */
@@ -25,8 +26,7 @@ class Vm(
     @Column(length = 15, nullable = false)
     override val id: String,
     initialName: String,
-    @Column(columnDefinition = "text")
-    val purpose: String?,
+    purpose: String?,
     @Column(name = "owner_type", nullable = false, updatable = false, length = 8)
     @Enumerated(EnumType.STRING)
     private val ownerType: OwnerType,
@@ -34,12 +34,9 @@ class Vm(
     private val ownerId: String,
     @Column(nullable = false, updatable = false, length = 64)
     val image: String,
-    @Column(nullable = false, updatable = false)
-    val vcpu: Int,
-    @Column(name = "ram_gb", nullable = false, updatable = false)
-    val ramGb: Int,
-    @Column(name = "ssd_gb", nullable = false, updatable = false)
-    val ssdGb: Int,
+    vcpu: Int,
+    ramGb: Int,
+    ssdGb: Int,
     @Column(name = "initial_username", nullable = false, updatable = false, length = 32)
     val initialUsername: String,
     @Column(name = "initial_password_encrypted", nullable = false, updatable = false, columnDefinition = "text")
@@ -58,6 +55,38 @@ class Vm(
 ) : OwnedResource {
     @Column(nullable = false, columnDefinition = "text")
     final var name: String = initialName
+        private set
+
+    @Column(columnDefinition = "text")
+    final var purpose: String? = purpose
+        private set
+
+    @Column(nullable = false)
+    final var vcpu: Int = vcpu
+        private set
+
+    @Column(name = "ram_gb", nullable = false)
+    final var ramGb: Int = ramGb
+        private set
+
+    @Column(name = "ssd_gb", nullable = false)
+    final var ssdGb: Int = ssdGb
+        private set
+
+    /**
+     * 접수했지만 아직 끝나지 않은 사양 변경의 목표 값. 끝나지 않은 동안 한도는 지금 값과 이 값 중 큰 쪽으로 센다.
+     * 그래야 작업이 끝나기 전에 같은 소유자의 다른 요청이 같은 여유를 두 번 쓰지 못한다
+     */
+    @Column(name = "pending_vcpu")
+    final var pendingVcpu: Int? = null
+        private set
+
+    @Column(name = "pending_ram_gb")
+    final var pendingRamGb: Int? = null
+        private set
+
+    @Column(name = "pending_ssd_gb")
+    final var pendingSsdGb: Int? = null
         private set
 
     @Column(name = "internal_ip", length = 45)
@@ -100,6 +129,61 @@ class Vm(
         this.name = name
     }
 
+    fun changePurpose(purpose: String) {
+        this.purpose = purpose
+    }
+
+    /** 전원 동작을 막는 이유. 막지 않으면 null이다. 끝나지 않은 작업은 이 객체가 모르므로 service가 따로 본다 */
+    fun powerBlock(action: VmPowerAction): VmBlock? =
+        when {
+            status == VmStatus.CREATING || status == VmStatus.FAILED -> VmBlock.NOT_READY
+            status != VmStatus.ACTIVE && status != VmStatus.SUSPENDED -> VmBlock.WRONG_STATE
+            status == VmStatus.SUSPENDED && action.startsVm -> VmBlock.EXPIRED
+            !initialized && action.stopsVm -> VmBlock.INITIALIZING
+            else -> null
+        }
+
+    /** 사양 변경을 막는 이유. 사용 중인 VM만 바꾼다 */
+    fun resizeBlock(): VmBlock? =
+        when (status) {
+            VmStatus.ACTIVE -> null
+            VmStatus.CREATING, VmStatus.FAILED -> VmBlock.NOT_READY
+            VmStatus.SUSPENDED -> VmBlock.EXPIRED
+            VmStatus.DELETING, VmStatus.DELETED -> VmBlock.WRONG_STATE
+        }
+
+    /** 사양 변경을 접수한다. 실제 사양은 작업이 끝난 뒤 [applySpec]으로 바꾼다 */
+    fun requestResize(
+        vcpu: Int,
+        ramGb: Int,
+        ssdGb: Int,
+    ) {
+        check(resizeBlock() == null) { "사용 중인 VM만 사양을 바꿀 수 있습니다." }
+        require(ssdGb >= this.ssdGb) { "SSD는 줄일 수 없습니다." }
+        pendingVcpu = vcpu
+        pendingRamGb = ramGb
+        pendingSsdGb = ssdGb
+    }
+
+    /** 사양 변경 작업이 끝났을 때 가상화 서버가 보고한 실제 사양으로 맞춘다. 성공·실패와 관계없이 접수한 목표 값은 지운다 */
+    fun applySpec(
+        vcpu: Int,
+        ramGb: Int,
+        ssdGb: Int,
+    ) {
+        this.vcpu = vcpu
+        this.ramGb = ramGb
+        this.ssdGb = ssdGb
+        clearPendingSpec()
+    }
+
+    /** 실제 사양을 읽지 못했을 때(가상화 서버에 VM이 없다 등) 접수한 목표 값만 지운다 */
+    fun clearPendingSpec() {
+        pendingVcpu = null
+        pendingRamGb = null
+        pendingSsdGb = null
+    }
+
     /** VM을 만들고 내부 IP를 받았을 때 */
     fun markActive(internalIp: String) {
         check(status == VmStatus.CREATING) { "만드는 중인 VM만 사용 중으로 바꿀 수 있습니다." }
@@ -140,6 +224,7 @@ class Vm(
         }
     }
 
+    /** 지난 삭제 작업이 실패해 `DELETING`에 남은 VM도 다시 시작할 수 있다 */
     fun startDeleting() {
         check(status in DELETABLE) { "이 상태의 VM은 삭제를 시작할 수 없습니다." }
         status = VmStatus.DELETING
@@ -163,7 +248,7 @@ class Vm(
     }
 
     companion object {
-        private val DELETABLE = setOf(VmStatus.ACTIVE, VmStatus.SUSPENDED, VmStatus.FAILED)
+        private val DELETABLE = setOf(VmStatus.ACTIVE, VmStatus.SUSPENDED, VmStatus.FAILED, VmStatus.DELETING)
 
         fun create(
             id: String,
@@ -211,3 +296,37 @@ data class VmPlacement(
     val vmid: Int,
     val internalIp: String,
 )
+
+/** 전원 제어 동작 (Contracts-V2 `openapi/vm.yaml` 4.10) */
+enum class VmPowerAction(
+    val value: String,
+    /** 만료로 정지된 VM에서 막는다 */
+    val startsVm: Boolean,
+    /** 초기 설정 중에 막는다. 초기 설정 중에 끄면 VM이 망가질 수 있다 */
+    val stopsVm: Boolean,
+) {
+    START("start", startsVm = true, stopsVm = false),
+    STOP("stop", startsVm = false, stopsVm = true),
+    SHUTDOWN("shutdown", startsVm = false, stopsVm = true),
+    REBOOT("reboot", startsVm = true, stopsVm = true),
+    ;
+
+    companion object {
+        fun fromValue(value: String): VmPowerAction? = entries.find { it.value == value }
+    }
+}
+
+/** VM 상태 때문에 동작을 할 수 없는 이유. service가 오류 code로 바꾼다 */
+enum class VmBlock {
+    /** 만드는 중이거나 만들지 못했다 */
+    NOT_READY,
+
+    /** 만료로 정지됐다 */
+    EXPIRED,
+
+    /** 첫 부팅 초기 설정이 끝나지 않았다 */
+    INITIALIZING,
+
+    /** 삭제 중이거나 지워졌다 */
+    WRONG_STATE,
+}

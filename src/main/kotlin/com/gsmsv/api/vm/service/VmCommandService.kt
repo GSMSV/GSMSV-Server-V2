@@ -1,8 +1,6 @@
 package com.gsmsv.api.vm.service
 
 import com.gsmsv.api.global.authorization.Owner
-import com.gsmsv.api.global.config.QuotaProperties
-import com.gsmsv.api.global.config.ResourceQuota
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
@@ -46,10 +44,9 @@ import java.time.Duration
 class VmCommandService(
     private val vmRepository: VmRepository,
     private val createLock: VmCreateLock,
-    private val vmService: VmService,
+    private val quotaGuard: VmQuotaGuard,
     private val imageService: VmImageService,
     private val placementService: VmPlacementService,
-    private val quotaProperties: QuotaProperties,
     private val cipherProvider: ObjectProvider<VmPasswordCipher>,
     private val operationService: OperationService,
     private val vmInfraClient: VmInfraClient,
@@ -62,9 +59,8 @@ class VmCommandService(
         request: CreateVmRequest,
     ): OperationAcceptedResponse<CreatedVmResource> {
         val isAdmin = user.role == Role.ADMIN
-        val quota = if (isAdmin) null else Quota(SCOPE_PERSONAL, quotaProperties.personal)
         val lifetime = if (isAdmin) TEAM_LIFETIME else PERSONAL_LIFETIME
-        return create(user, Owner.User(user.userId), request, quota, lifetime)
+        return create(user, Owner.User(user.userId), request, checkQuota = !isAdmin, lifetime)
     }
 
     /** [team]은 `TeamLoader`가 [com.gsmsv.api.global.authorization.Action.CREATE]로 통과시킨 팀이다. 관리자도 팀 할당량을 적용한다 */
@@ -73,25 +69,24 @@ class VmCommandService(
         user: AuthenticatedUser,
         team: Team,
         request: CreateVmRequest,
-    ): OperationAcceptedResponse<CreatedVmResource> =
-        create(user, Owner.Team(team.id), request, Quota(SCOPE_TEAM, quotaProperties.team), TEAM_LIFETIME)
+    ): OperationAcceptedResponse<CreatedVmResource> = create(user, Owner.Team(team.id), request, checkQuota = true, TEAM_LIFETIME)
 
     private fun create(
         user: AuthenticatedUser,
         owner: Owner,
         request: CreateVmRequest,
-        quota: Quota?,
+        checkQuota: Boolean,
         lifetime: Duration,
     ): OperationAcceptedResponse<CreatedVmResource> {
         val name = request.name.trim()
         val purpose = request.purpose.trim()
-        validateText(name, purpose)
+        VmRules.requireText(name, purpose)
         val image = imageService.find(request.image) ?: throw fieldError("image", "고를 수 없는 운영체제입니다.")
         val spec = VmSpecRequest(request.vcpu, request.ramGb, request.ssdGb)
-        checkMinSpec(image, spec)
+        VmRules.requireMinSpec(image, spec)
 
         createLock.lock()
-        quota?.let { checkQuota(it, usageOf(owner), spec) }
+        if (checkQuota) quotaGuard.check(owner, spec)
         val placement = placementService.place(spec)
 
         val password = VmPasswordGenerator.generate()
@@ -142,108 +137,13 @@ class VmCommandService(
     private fun cipher(): VmPasswordCipher =
         checkNotNull(cipherProvider.ifAvailable) { "VM 비밀번호 암호화 키(gsmsv.vm.encryption-key)가 설정되지 않았습니다." }
 
-    private fun validateText(
-        name: String,
-        purpose: String,
-    ) {
-        val fields = mutableListOf<FieldErrorDetail>()
-        if (name.codePointCount(0, name.length) !in 1..NAME_MAX) {
-            fields += FieldErrorDetail("name", "VM 이름은 공백 제거 후 1~${NAME_MAX}자여야 합니다.")
-        }
-        if (purpose.codePointCount(0, purpose.length) !in 1..PURPOSE_MAX) {
-            fields += FieldErrorDetail("purpose", "사용 목적은 공백 제거 후 1~${PURPOSE_MAX}자여야 합니다.")
-        }
-        if (fields.isNotEmpty()) {
-            throw BusinessException(ErrorCode.VALIDATION_FAILED, details = mapOf("fields" to fields))
-        }
-    }
-
-    private fun checkMinSpec(
-        image: VmImage,
-        spec: VmSpecRequest,
-    ) {
-        if (spec.vcpu < image.minVcpu || spec.ramGib < image.minRamGib || spec.ssdGib < image.minSsdGib) {
-            throw BusinessException(
-                ErrorCode.BELOW_MIN_SPEC,
-                details =
-                    mapOf(
-                        "image" to image.id,
-                        "min" to specMap(image.minVcpu, image.minRamGib, image.minSsdGib),
-                    ),
-            )
-        }
-    }
-
-    /** 이미 한도를 넘었으면 `OVER_QUOTA_LEGACY`가 먼저다. 세 자원은 따로 센다 */
-    private fun checkQuota(
-        quota: Quota,
-        used: VmUsage,
-        spec: VmSpecRequest,
-    ) {
-        val limit = quota.limit
-        val legacy = exceeded(limit, used.vcpu, used.ramGib, used.ssdGib)
-        val over = exceeded(limit, used.vcpu + spec.vcpu, used.ramGib + spec.ramGib, used.ssdGib + spec.ssdGib)
-        val (code, resources) =
-            when {
-                legacy.isNotEmpty() -> ErrorCode.OVER_QUOTA_LEGACY to legacy
-                over.isNotEmpty() -> ErrorCode.QUOTA_EXCEEDED to over
-                else -> return
-            }
-        throw BusinessException(
-            code,
-            details =
-                mapOf(
-                    "scope" to quota.scope,
-                    "limit" to specMap(limit.vcpu, limit.ramGib, limit.ssdGib),
-                    "used" to specMap(used.vcpu, used.ramGib, used.ssdGib),
-                    "requested" to specMap(spec.vcpu, spec.ramGib, spec.ssdGib),
-                    "exceeded" to resources,
-                ),
-            // 같은 code를 DB·포트 개수 한도도 쓰므로 기본 문구("개수 한도")를 VM 문구로 바꾼다
-            message = if (code == ErrorCode.QUOTA_EXCEEDED) "VM 자원 한도를 초과했습니다." else code.message,
-        )
-    }
-
-    private fun exceeded(
-        limit: ResourceQuota,
-        vcpu: Int,
-        ramGib: Int,
-        ssdGib: Int,
-    ): List<String> =
-        buildList {
-            if (vcpu > limit.vcpu) add("vcpu")
-            if (ramGib > limit.ramGib) add("ram_gb")
-            if (ssdGib > limit.ssdGib) add("ssd_gb")
-        }
-
-    private fun usageOf(owner: Owner): VmUsage =
-        when (owner) {
-            is Owner.User -> vmService.personalUsage(owner.id)
-            is Owner.Team -> vmService.teamUsage(owner.id)
-        }
-
-    private fun specMap(
-        vcpu: Int,
-        ramGib: Int,
-        ssdGib: Int,
-    ): Map<String, Int> = mapOf("vcpu" to vcpu, "ram_gb" to ramGib, "ssd_gb" to ssdGib)
-
     private fun fieldError(
         field: String,
         reason: String,
     ) = BusinessException(ErrorCode.VALIDATION_FAILED, details = mapOf("fields" to listOf(FieldErrorDetail(field, reason))))
 
-    private data class Quota(
-        val scope: String,
-        val limit: ResourceQuota,
-    )
-
     private companion object {
-        const val NAME_MAX = 40
-        const val PURPOSE_MAX = 100
         const val MIB_PER_GIB = 1024
-        const val SCOPE_PERSONAL = "personal"
-        const val SCOPE_TEAM = "team"
 
         // Contracts-V2 policies/feature-policies.md: 개인 VM 14일, 팀 VM과 관리자 개인 VM은 31일
         val PERSONAL_LIFETIME: Duration = Duration.ofDays(14)

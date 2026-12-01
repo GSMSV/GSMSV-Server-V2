@@ -53,10 +53,9 @@ class VmCommandServiceTest {
         VmCommandService(
             vmRepository,
             createLock,
-            vmService,
+            VmQuotaGuard(vmService, QuotaProperties(personal = ResourceQuota(4, 8, 30), team = ResourceQuota(8, 16, 60))),
             imageService,
             placementService,
-            QuotaProperties(personal = ResourceQuota(4, 8, 30), team = ResourceQuota(8, 16, 60)),
             mockk<ObjectProvider<VmPasswordCipher>> { every { ifAvailable } returns cipher },
             operationService,
             infraClient,

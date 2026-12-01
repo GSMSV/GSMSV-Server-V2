@@ -17,11 +17,16 @@ interface VmRepository : JpaRepository<Vm, String> {
         ownerIds: Collection<String>,
     ): List<Vm>
 
-    /** 소유자가 쓰는 사양 합계. 목록이 아니라 합계만 읽는다 */
+    /**
+     * 소유자가 쓰는 사양 합계. 목록이 아니라 합계만 읽는다.
+     * 끝나지 않은 사양 변경이 있으면 지금 값과 목표 값 중 큰 쪽을 센다 (줄이는 변경은 끝날 때까지 지금 값을 센다)
+     */
     @Query(
         """
         select new com.gsmsv.api.vm.repository.VmSpecSum(
-            coalesce(sum(v.vcpu), 0), coalesce(sum(v.ramGb), 0), coalesce(sum(v.ssdGb), 0))
+            coalesce(sum(case when v.pendingVcpu > v.vcpu then v.pendingVcpu else v.vcpu end), 0),
+            coalesce(sum(case when v.pendingRamGb > v.ramGb then v.pendingRamGb else v.ramGb end), 0),
+            coalesce(sum(case when v.pendingSsdGb > v.ssdGb then v.pendingSsdGb else v.ssdGb end), 0))
         from Vm v
         where v.ownerType = :ownerType and v.ownerId = :ownerId and v.status in :statuses
         """,
@@ -59,11 +64,12 @@ interface VmRepository : JpaRepository<Vm, String> {
         """
         select new com.gsmsv.api.vm.repository.VmInternalIp(v.id, v.internalIp)
         from Vm v
-        where v.id in :ids and v.deletedAt is null and v.internalIp is not null
+        where v.id in :ids and v.deletedAt is null and v.internalIp is not null and v.status not in :excluded
         """,
     )
     fun findInternalIps(
         @Param("ids") ids: Collection<String>,
+        @Param("excluded") excluded: Collection<VmStatus>,
     ): List<VmInternalIp>
 }
 
