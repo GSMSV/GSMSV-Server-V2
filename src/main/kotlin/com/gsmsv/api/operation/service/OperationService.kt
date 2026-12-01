@@ -58,6 +58,28 @@ class OperationService(
         find(operationId).attachJob(jobId, clock.instant())
     }
 
+    /** [target]을 대상으로 [types] 중 끝나지 않은 작업이 있는지. [target]은 로더가 돌려준 자원이어야 한다 */
+    @Transactional(readOnly = true)
+    fun hasUnfinished(
+        target: OwnedResource,
+        types: Collection<OperationType>,
+    ): Boolean = operationRepository.existsByTargetGrnAndTypeInAndFinishedAtIsNull(GrnParser.format(target.owner.id, target.id), types)
+
+    /**
+     * Infra에 작업을 맡기지 않고 끝난 operation을 마무리한다. [error]가 없으면 성공, 있으면 실패다.
+     * 맡기기 전 단계(네트워크 회수 등)가 실패했거나, 맡길 대상이 Infra에 이미 없을 때 쓴다.
+     */
+    @Transactional
+    fun finishWithoutJob(
+        operationId: String,
+        error: OperationError?,
+    ) {
+        val operation = find(operationId)
+        check(operation.jobId == null) { "Infra 작업이 붙은 operation입니다." }
+        val status = if (error == null) OperationStatus.SUCCEEDED else OperationStatus.FAILED
+        report(operation, status, OperationStage.RUNNING, 0, error)
+    }
+
     @Transactional(readOnly = true)
     fun pendingLocal(type: OperationType): List<Operation> = operationRepository.findAllByTypeAndFinishedAtIsNullAndJobIdIsNull(type)
 

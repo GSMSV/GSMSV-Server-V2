@@ -18,6 +18,11 @@ interface OperationRepository : JpaRepository<Operation, String> {
 
     fun findAllByTypeAndFinishedAtIsNullAndJobIdIsNull(type: OperationType): List<Operation>
 
+    fun existsByTargetGrnAndTypeInAndFinishedAtIsNull(
+        targetGrn: String,
+        types: Collection<OperationType>,
+    ): Boolean
+
     @Modifying
     @Query("delete from Operation o where o.finishedAt < :before")
     fun deleteFinishedBefore(
