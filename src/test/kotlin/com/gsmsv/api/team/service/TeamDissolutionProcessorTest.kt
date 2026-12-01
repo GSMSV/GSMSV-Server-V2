@@ -70,6 +70,7 @@ class TeamDissolutionProcessorTest {
 
         assertEquals(TeamStatus.DISSOLVED, team.status)
         verify { memberRepository.deleteAll(emptyList()) }
+        verify { operationService.startWithoutJob(parent.id) }
         verify { operationService.finishWithoutJob(parent.id, null) }
 
         processor.process(parent.id)

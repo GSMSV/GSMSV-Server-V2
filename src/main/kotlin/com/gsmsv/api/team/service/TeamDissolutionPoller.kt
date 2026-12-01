@@ -44,6 +44,7 @@ class TeamDissolutionProcessor(
         val teamId = operation.targetId ?: return
         val team = teamRepository.findForUpdate(teamId) ?: return
         if (team.status != TeamStatus.DISSOLVING) return
+        operationService.startWithoutJob(operationId)
         val children = childRepository.findAllByParentOperationId(operationId)
         children.filter { it.childOperationId == null && !it.initiationFailed }.forEach { child ->
             try {

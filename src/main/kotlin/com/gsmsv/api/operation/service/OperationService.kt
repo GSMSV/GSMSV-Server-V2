@@ -98,6 +98,13 @@ class OperationService(
         report(operation, status, OperationStage.RUNNING, 0, error)
     }
 
+    @Transactional
+    fun startWithoutJob(operationId: String) {
+        val operation = find(operationId)
+        check(operation.jobId == null) { "Infra 작업이 연결된 operation입니다." }
+        report(operation, OperationStatus.RUNNING, OperationStage.RUNNING, 0, null)
+    }
+
     @Transactional(readOnly = true)
     fun pendingLocal(type: OperationType): List<Operation> = operationRepository.findAllByTypeAndFinishedAtIsNullAndJobIdIsNull(type)
 

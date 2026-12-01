@@ -45,7 +45,8 @@ class TeamDissolutionChildStarter(
             }
 
             "app" -> {
-                appCommandService.beginDeletion(actor, grn, createdBy, null).operation.id
+                val app = resourceLoader.load(actor, grn, Action.DELETE, appReader)
+                appCommandService.beginDeletion(actor, grn, createdBy, app.name).operation.id
             }
 
             else -> {
