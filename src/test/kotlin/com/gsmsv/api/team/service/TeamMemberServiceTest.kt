@@ -141,6 +141,30 @@ class TeamMemberServiceTest {
     }
 
     @Test
+    fun `팀장을 DevOps로 바꾸는 요청도 거절한다`() {
+        val leader = TeamMember("mbr-b2c3d4e5f6g7", team.id, actor.userId, TeamRole.LEADER)
+        every {
+            teamLoader.loadForRoleChange<Team, TeamMember>(
+                actor,
+                team.id,
+                Action.REVOKE_DEVOPS,
+                Action.GRANT_DEVOPS,
+                teamService,
+                leader.id,
+                any(),
+                any(),
+                any(),
+            )
+        } returns (team to leader)
+
+        val exception = assertFailsWith<BusinessException> { service.changeRole(actor, team.id, leader.id, "devops") }
+
+        assertEquals(ErrorCode.CONFLICT, exception.errorCode)
+        assertEquals("팀장 역할은 팀장 이전 API로 변경해야 합니다.", exception.message)
+        assertEquals(TeamRole.LEADER, leader.role)
+    }
+
+    @Test
     fun `팀장이 이전하면 본인 역할은 member가 된다`() {
         val leader = TeamMember("mbr-b2c3d4e5f6g7", team.id, actor.userId, TeamRole.LEADER)
         val nextLeader = TeamMember("mbr-d4e5f6g7h8j9", team.id, "user-e5f6g7h8j9k2", TeamRole.DEVOPS)
