@@ -6,6 +6,8 @@ import com.gsmsv.api.global.authorization.PermissionsResolver
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.response.CursorPageRequest
+import com.gsmsv.api.infra.vm.InfraVmState
+import com.gsmsv.api.infra.vm.VmInfraClient
 import com.gsmsv.api.infra.vm.VmLiveState
 import com.gsmsv.api.infra.vm.VmPower
 import com.gsmsv.api.network.dto.DomainLimits
@@ -23,6 +25,7 @@ import io.mockk.slot
 import org.junit.jupiter.api.Test
 import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -35,7 +38,8 @@ class VmQueryServiceTest {
     private val users = mockk<UserService>()
     private val teams = mockk<TeamService>()
     private val domains = mockk<DomainService>()
-    private val service = VmQueryService(loader, reader, permissions, liveStatus, users, teams, domains)
+    private val vmInfraClient = mockk<VmInfraClient>()
+    private val service = VmQueryService(loader, reader, permissions, liveStatus, users, teams, domains, vmInfraClient)
     private val actor = UserActor(USER_ID)
 
     @Test
@@ -104,6 +108,7 @@ class VmQueryServiceTest {
         every { liveStatus.read(vm) } returns VmLiveStatus.UNKNOWN
         val domain = DomainResponse("domain-4k8m2q9t", "order-api", "https://order-api.example.com", 8080, "synced")
         every { domains.list(vm) } returns DomainListResponse(listOf(domain), DomainLimits(perVm = 2))
+        every { vmInfraClient.getVm(vm.id) } returns null
 
         val detail = service.get(actor, vm)
 
@@ -117,7 +122,49 @@ class VmQueryServiceTest {
         assertNull(detail.ssh)
         assertEquals(11, actions.captured.size)
         assertEquals(Action.VIEW, actions.captured.first())
+        assertFalse(detail.restartRequired)
     }
+
+    @Test
+    fun `상세의 restart_required는 Infra VM 상태에서 읽는다`() {
+        val vm = stubDetail()
+        every { vmInfraClient.getVm(vm.id) } returns infraState(vm.id, restartRequired = true)
+
+        assertTrue(service.get(actor, vm).restartRequired)
+    }
+
+    @Test
+    fun `Infra VM 상태를 못 받으면 restart_required는 false고 상세는 실패하지 않는다`() {
+        val vm = stubDetail()
+        every { vmInfraClient.getVm(vm.id) } throws RuntimeException("down")
+
+        assertFalse(service.get(actor, vm).restartRequired)
+    }
+
+    private fun stubDetail(): Vm {
+        val vm = vm("vm-k3m9x2p7q4ta", 1).also { it.markActive("192.0.2.10") }
+        stubNamesAndPermissions()
+        every { liveStatus.read(vm) } returns RUNNING
+        every { domains.list(vm) } returns DomainListResponse(emptyList(), DomainLimits(perVm = 2))
+        return vm
+    }
+
+    private fun infraState(
+        vmId: String,
+        restartRequired: Boolean,
+    ) = InfraVmState(
+        id = vmId,
+        node = "node-a",
+        vmid = 100,
+        power = VmPower.RUNNING,
+        vcpu = 4,
+        memoryMb = 4096,
+        ssdGb = 40,
+        lock = null,
+        provisioned = true,
+        observedAt = Instant.parse("2026-11-14T09:00:05Z"),
+        restartRequired = restartRequired,
+    )
 
     private fun stubNamesAndPermissions() {
         every { users.findSummariesByIds(any()) } returns mapOf(USER_ID to UserSummary(USER_ID, "홍길동", "a@example.com"))
