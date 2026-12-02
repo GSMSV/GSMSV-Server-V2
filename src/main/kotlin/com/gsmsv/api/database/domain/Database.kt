@@ -86,6 +86,11 @@ class Database(
     final var passwordEncrypted: String? = null
         private set
 
+    /** 복원 중일 때만 있다. 요청을 받을 때 정한 복원 직전 백업 id로, 작업이 이 id로 덤프를 남긴다 (7.12) */
+    @Column(name = "restore_pre_backup_id", length = 15)
+    final var restorePreBackupId: String? = null
+        private set
+
     override val owner: Owner
         get() =
             when (ownerType) {
@@ -139,6 +144,20 @@ class Database(
 
     fun unlockWrites() {
         writeLocked = false
+    }
+
+    /** 백업에서 복원을 시작한다. 사용 중인 DB만 복원한다 (7.12) */
+    fun startRestoring(preRestoreBackupId: String) {
+        check(status == DatabaseStatus.ACTIVE) { "사용 중인 DB만 복원할 수 있습니다." }
+        status = DatabaseStatus.RESTORING
+        restorePreBackupId = preRestoreBackupId
+    }
+
+    /** 복원 작업이 끝나면 성공·실패와 관계없이 사용 중으로 돌아간다 */
+    fun finishRestoring() {
+        check(status == DatabaseStatus.RESTORING) { "복원 중인 DB가 아닙니다." }
+        status = DatabaseStatus.ACTIVE
+        restorePreBackupId = null
     }
 
     /** 만드는 중이거나 이미 삭제 중·삭제된 DB는 삭제를 시작할 수 없다 */

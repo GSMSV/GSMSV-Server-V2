@@ -31,6 +31,9 @@ enum class AuditEventType {
     /** 관리자가 팀 신청을 승인하거나 거절했다 */
     TEAM_APPROVED,
     TEAM_REJECTED,
+    TEAM_DEVOPS_GRANTED,
+    TEAM_DEVOPS_REVOKED,
+    TEAM_LEADER_TRANSFERRED,
     ;
 
     /** API에 보이는 이름. 계약 audit 명세의 `AuditEventType`은 소문자 snake_case다 */
