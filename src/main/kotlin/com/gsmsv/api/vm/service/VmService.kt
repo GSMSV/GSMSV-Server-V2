@@ -27,14 +27,15 @@ class VmService(
 
     /**
      * VM id → 내부 IP. 활성 도메인 전체로 HTTPS 라우트를 만들 때처럼 DB 전체로 선언형 상태를 만드는 데만 쓴다.
-     * 권한 판단을 거친 자원 객체가 아니므로 사용자 응답에 쓰지 않는다. 지워졌거나 내부 IP가 없는 VM은 빠진다.
+     * 권한 판단을 거친 자원 객체가 아니므로 사용자 응답에 쓰지 않는다. 지워졌거나 삭제 중이거나 내부 IP가 없는 VM은 빠진다.
+     * 삭제 중인 VM을 빼야 VM 삭제가 다시 보내는 라우트 목록에서 그 VM의 라우트가 회수된다.
      */
     @Transactional(readOnly = true)
     fun internalIpsOf(vmIds: Collection<String>): Map<String, String> =
         if (vmIds.isEmpty()) {
             emptyMap()
         } else {
-            vmRepository.findInternalIps(vmIds).associate { it.vmId to it.internalIp }
+            vmRepository.findInternalIps(vmIds, setOf(VmStatus.DELETING)).associate { it.vmId to it.internalIp }
         }
 
     private fun usageOf(
@@ -46,7 +47,10 @@ class VmService(
     }
 
     private companion object {
-        /** 자원을 잡고 있는 상태만 센다. 실패하거나 지워진 VM은 한도를 쓰지 않는다 */
+        /**
+         * 자원을 잡고 있는 상태만 센다. 실패하거나 지워진 VM은 한도를 쓰지 않는다.
+         * 삭제 중인 VM은 삭제가 끝날 때까지 센다(Contracts-V2 `policies/quota.md`). 실패 뒤 삭제 중인 VM은 repository가 뺀다
+         */
         val QUOTA_STATUSES = setOf(VmStatus.CREATING, VmStatus.ACTIVE, VmStatus.SUSPENDED, VmStatus.DELETING)
     }
 }

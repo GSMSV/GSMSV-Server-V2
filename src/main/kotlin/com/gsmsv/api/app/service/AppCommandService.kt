@@ -3,18 +3,27 @@ package com.gsmsv.api.app.service
 import com.gsmsv.api.app.domain.App
 import com.gsmsv.api.app.domain.AppOwnerType
 import com.gsmsv.api.app.dto.CreateAppResponse
+import com.gsmsv.api.app.repository.AppEnvironmentRepository
 import com.gsmsv.api.app.repository.AppQuotaLock
 import com.gsmsv.api.app.repository.AppRepository
+import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.global.authorization.Action
+import com.gsmsv.api.global.authorization.Actor
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.PermissionsResolver
+import com.gsmsv.api.global.authorization.ServiceResourceLoader
+import com.gsmsv.api.global.authorization.ServiceResourceReader
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.ResourceType
+import com.gsmsv.api.global.response.ConfirmationHeaders
 import com.gsmsv.api.global.response.FieldErrorDetail
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
+import com.gsmsv.api.operation.domain.OperationType
+import com.gsmsv.api.operation.dto.OperationAcceptedResponse
+import com.gsmsv.api.operation.service.OperationService
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.user.service.UserService
 import org.springframework.stereotype.Service
@@ -28,7 +37,55 @@ class AppCommandService(
     private val quotaLock: AppQuotaLock,
     private val userService: UserService,
     private val permissionsResolver: PermissionsResolver,
+    private val environmentRepository: AppEnvironmentRepository,
+    private val operationService: OperationService,
+    private val appQueryService: AppQueryService,
+    private val resourceLoader: ServiceResourceLoader,
+    private val resourceReader: AppResourceReader,
 ) {
+    private val lockingReader =
+        object : ServiceResourceReader<App> by resourceReader {
+            override fun findById(id: String): App? = appRepository.findForUpdate(id)
+        }
+
+    @Transactional
+    fun rename(
+        actor: Actor,
+        grn: String,
+        name: String,
+    ): CreateAppResponse {
+        val app = resourceLoader.load(actor, grn, Action.UPDATE, lockingReader)
+        val normalizedName = name.trim()
+        if (normalizedName.codePointCount(0, normalizedName.length) !in 1..30) {
+            throw BusinessException(ErrorCode.VALIDATION_FAILED)
+        }
+        if (app.status == "deleting") throw BusinessException(ErrorCode.CONFLICT)
+        app.rename(normalizedName)
+        return appQueryService.get(actor, appRepository.saveAndFlush(app))
+    }
+
+    @Transactional
+    fun beginDeletion(
+        actor: Actor,
+        grn: String,
+        createdBy: String,
+        confirmName: String?,
+    ): OperationAcceptedResponse<CreateAppResponse> {
+        val app = resourceLoader.load(actor, grn, Action.DELETE, lockingReader)
+        ConfirmationHeaders.requireName(confirmName, app.name)
+        if (app.status == "deleting") throw BusinessException(ErrorCode.CONFLICT)
+        app.beginDeletion()
+        val saved = appRepository.saveAndFlush(app)
+        val operation = operationService.register(OperationType.APP_DELETE, saved, createdBy)
+        return OperationAcceptedResponse.of(operation, appQueryService.get(actor, saved))
+    }
+
+    @Transactional
+    fun finishDeletion(app: App) {
+        environmentRepository.deleteAllByAppId(app.id)
+        appRepository.delete(app)
+    }
+
     @Transactional
     fun createPersonalApp(
         user: AuthenticatedUser,

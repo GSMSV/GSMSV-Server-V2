@@ -45,7 +45,8 @@ class App(
     private val ownerId: String = initialOwner.id
 
     @Column(nullable = false, columnDefinition = "text")
-    val status: String = "creating"
+    final var status: String = "creating"
+        private set
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = initialCreatedAt
@@ -73,6 +74,11 @@ class App(
 
     fun rename(name: String) {
         this.name = normalizeName(name)
+    }
+
+    fun beginDeletion() {
+        check(status != "deleting") { "이미 삭제 중인 앱입니다." }
+        status = "deleting"
     }
 
     @PreUpdate

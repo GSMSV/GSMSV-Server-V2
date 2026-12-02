@@ -4,13 +4,14 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-    branches: [main]
+    # main → 운영 서버, develop → 개발 서버
+    branches: [main, develop]
 
 permissions:
   contents: read
 
 concurrency:
-  group: image-main
+  group: image-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
@@ -61,6 +62,8 @@ jobs:
           output: trivy.sarif
           exit-code: '0'
           ignore-unfixed: true
+          # medium 이하는 배포판 backport·쓰지 않는 바이너리 CVE가 대부분이라 노이즈만 쌓인다. 심각한 것만 올린다
+          severity: HIGH,CRITICAL
 
       # 결과를 Security 탭(code scanning)에 올린다. github/* 액션이라 정책상 허용된다
       - name: 스캔 결과 업로드
@@ -70,9 +73,10 @@ jobs:
           sarif_file: trivy.sarif
           category: trivy-image
 
-  # 이미지가 올라가면 같은 커밋 SHA로 배포를 호출한다. 브랜치 조건은 위 on.workflow_run.branches에서만 본다
+  # 이미지가 올라가면 같은 커밋 SHA로 배포를 호출한다. CI가 돈 브랜치로 대상 서버를 고른다
+  # (on.workflow_run.branches가 main·develop만 받으므로 main이 아니면 develop이다)
   deploy:
-    name: 운영 서버 배포
+    name: 서버 배포
     needs: image
     permissions:
       contents: read
@@ -80,4 +84,5 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       tag: ${{ github.event.workflow_run.head_sha }}
+      target: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'development' }}
     secrets: inherit

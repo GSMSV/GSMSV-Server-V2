@@ -12,7 +12,7 @@ import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
 import com.gsmsv.api.operation.domain.Operation
-import com.gsmsv.api.operation.service.OperationExecutor
+import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.service.OperationService
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.domain.TeamStatus
@@ -32,9 +32,6 @@ class DatabaseProvisionServiceTest {
     private val repository = mockk<DatabaseRepository>()
     private val quotaLock = mockk<DatabaseQuotaLock>(relaxed = true)
     private val operations = mockk<OperationService>()
-    private val job = mockk<DatabaseProvisionJob>(relaxed = true)
-    private val executed = mutableListOf<Runnable>()
-    private val executor = OperationExecutor { executed += it }
     private val properties =
         DatabaseProperties(
             DatabaseProperties.Connection(host = "db.example.com"),
@@ -42,7 +39,7 @@ class DatabaseProvisionServiceTest {
             DatabaseProperties.CountLimit(personal = 2, team = 4),
         )
     private val clock = Clock.fixed(Instant.parse("2026-11-14T09:00:00Z"), ZoneOffset.UTC)
-    private val service = DatabaseProvisionService(repository, quotaLock, operations, job, executor, properties, clock)
+    private val service = DatabaseProvisionService(repository, quotaLock, operations, properties, clock)
     private val user = AuthenticatedUser(ME, Role.USER)
     private val request = CreateDatabaseRequest("주문 서비스 DB", "mysql")
 
@@ -50,13 +47,14 @@ class DatabaseProvisionServiceTest {
         every { repository.existsByOwnerTypeAndOwnerIdAndWriteLockedTrueAndDeletedAtIsNull(any(), any()) } returns false
         every { repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(any(), any()) } returns 0
         every { repository.save(any()) } answers { firstArg() }
-        every { operations.register(any(), any(), any(), any()) } answers {
-            Operation("op-4p8w2k9m1xza", firstArg(), secondArg(), thirdArg(), arg(3))
+        every { operations.register(any(), any<Database>(), any()) } answers {
+            val database = secondArg<Database>()
+            Operation("op-4p8w2k9m1xza", firstArg(), "grn:${database.owner.id}:${database.id}", database.owner, thirdArg(), Instant.EPOCH)
         }
     }
 
     @Test
-    fun `개인 DB는 creating 상태로 저장하고 running 작업과 함께 돌려준다`() {
+    fun `개인 DB는 creating 상태로 저장하고 queued 작업과 함께 돌려준다`() {
         val saved = slot<Database>()
         every { repository.save(capture(saved)) } answers { firstArg() }
 
@@ -66,7 +64,7 @@ class DatabaseProvisionServiceTest {
         assertEquals("grn:$ME:${saved.captured.id}", response.resource.grn)
         assertEquals("op-4p8w2k9m1xza", response.operation.id)
         assertEquals("db.create", response.operation.type)
-        assertEquals("running", response.operation.status)
+        assertEquals("queued", response.operation.status)
         assertEquals(Owner.User(ME), saved.captured.owner)
         assertEquals(DatabaseEngine.MYSQL, saved.captured.engine)
         assertEquals(
@@ -75,7 +73,7 @@ class DatabaseProvisionServiceTest {
                 .lowercase(),
         )
         assertEquals(Instant.parse("2026-11-28T09:00:00Z"), saved.captured.expiresAt)
-        verify { operations.register("db.create", "db", saved.captured.id, ME) }
+        verify { operations.register(OperationType.DATABASE_CREATE, saved.captured, ME) }
     }
 
     @Test
@@ -89,17 +87,6 @@ class DatabaseProvisionServiceTest {
     }
 
     @Test
-    fun `공유 DB 서버에 만드는 일은 요청 안이 아니라 실행기로 넘긴다`() {
-        service.createPersonal(user, request)
-
-        verify(exactly = 0) { job.run(any(), any(), any()) }
-        assertEquals(1, executed.size)
-
-        executed.single().run()
-        verify { job.run(any(), any(), any()) }
-    }
-
-    @Test
     fun `한도에 닿으면 422 QUOTA_EXCEEDED이고 한도와 쓰는 개수를 알려 준다`() {
         every { repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(Database.OwnerType.USER, ME) } returns 2
 
@@ -109,7 +96,7 @@ class DatabaseProvisionServiceTest {
         // 숫자 종류(Int·Long)와 상관없이 값만 비교한다
         assertEquals(listOf(2L, 2L), listOf("limit", "used").map { (error.details?.get(it) as Number).toLong() })
         verify(exactly = 0) { repository.save(any()) }
-        assertTrue(executed.isEmpty())
+        verify(exactly = 0) { operations.register(any(), any<Database>(), any()) }
     }
 
     @Test

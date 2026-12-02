@@ -1,114 +1,114 @@
 package com.gsmsv.api.operation
 
 import com.gsmsv.api.TestcontainersConfiguration
-import com.gsmsv.api.database.domain.Database
-import com.gsmsv.api.database.domain.DatabaseEngine
-import com.gsmsv.api.database.repository.DatabaseQuotaLock
-import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.grn.IdGenerator
-import com.gsmsv.api.global.grn.ResourceType
+import com.gsmsv.api.operation.domain.Operation
+import com.gsmsv.api.operation.domain.OperationError
+import com.gsmsv.api.operation.domain.OperationStage
 import com.gsmsv.api.operation.domain.OperationStatus
+import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.repository.OperationRepository
-import com.gsmsv.api.operation.service.OperationService
-import com.gsmsv.api.user.domain.User
-import com.gsmsv.api.user.repository.UserRepository
+import com.gsmsv.api.operation.service.OperationResourceReader
+import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @Import(TestcontainersConfiguration::class)
-@SpringBootTest(properties = ["gsmsv.security.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q="])
+@SpringBootTest(
+    properties = [
+        "gsmsv.security.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q=",
+        "gsmsv.operation.job-poll-enabled=false",
+    ],
+)
 @Tag("integration")
 @Transactional
 class OperationPersistenceTest
     @Autowired
     constructor(
-        private val operationService: OperationService,
         private val operationRepository: OperationRepository,
-        private val databaseRepository: DatabaseRepository,
-        private val quotaLock: DatabaseQuotaLock,
-        private val userRepository: UserRepository,
+        private val operationReader: OperationResourceReader,
+        private val entityManager: EntityManager,
     ) {
-        @Test
-        fun `작업을 저장하면 진행 중으로 꺼내고 끝내면 종료 시각이 남는다`() {
-            val userId = saveUser()
-            val operation = operationService.register("db.create", "db", "db-k3m9x2p7q4ta", userId)
-            operationRepository.flush()
+        private val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
 
-            val running = operationRepository.findById(operation.id).orElseThrow()
-            assertEquals(OperationStatus.RUNNING, running.status)
-            assertEquals("running", running.stage)
-            assertNull(running.finishedAt)
-
-            operationService.succeed(running)
-            operationRepository.flush()
-
-            val finished = operationRepository.findById(operation.id).orElseThrow()
-            assertEquals(OperationStatus.SUCCEEDED, finished.status)
-            assertNotNull(finished.finishedAt)
-        }
-
-        @Test
-        fun `실패한 작업은 오류 code만 남긴다`() {
-            val userId = saveUser()
-            val operation = operationService.register("db.create", "db", "db-k3m9x2p7q4ta", userId)
-
-            operationService.fail(operation, "UPSTREAM_UNAVAILABLE")
-            operationRepository.flush()
-
-            val failed = operationRepository.findById(operation.id).orElseThrow()
-            assertEquals(OperationStatus.FAILED, failed.status)
-            assertEquals("UPSTREAM_UNAVAILABLE", failed.errorCode)
-        }
-
-        @Test
-        fun `쓰기가 막힌 DB가 있는 소유자만 쓰기 금지로 센다`() {
-            val userId = saveUser()
-            val other = saveUser()
-            val locked = saveDatabase(userId)
-            saveDatabase(other)
-            assertFalse(databaseRepository.existsByOwnerTypeAndOwnerIdAndWriteLockedTrueAndDeletedAtIsNull(Database.OwnerType.USER, userId))
-
-            locked.lockWrites()
-            databaseRepository.saveAndFlush(locked)
-
-            assertTrue(databaseRepository.existsByOwnerTypeAndOwnerIdAndWriteLockedTrueAndDeletedAtIsNull(Database.OwnerType.USER, userId))
-            assertFalse(databaseRepository.existsByOwnerTypeAndOwnerIdAndWriteLockedTrueAndDeletedAtIsNull(Database.OwnerType.USER, other))
-        }
-
-        @Test
-        fun `소유자 잠금은 같은 트랜잭션에서 여러 번 잡아도 막히지 않는다`() {
-            val userId = saveUser()
-
-            quotaLock.lock(Database.OwnerType.USER, userId)
-            quotaLock.lock(Database.OwnerType.USER, userId)
-        }
-
-        private fun saveUser(): String {
-            val id = IdGenerator.userId()
-            userRepository.saveAndFlush(User(id = id, dataGsmId = "gsm-$id", email = "$id@example.com", name = "테스트 사용자"))
-            return id
-        }
-
-        private fun saveDatabase(ownerId: String): Database =
-            databaseRepository.saveAndFlush(
-                Database.create(
-                    id = IdGenerator.resourceId(ResourceType.DATABASE),
-                    name = "통합 테스트 DB",
-                    owner = Owner.User(ownerId),
-                    engine = DatabaseEngine.MYSQL,
-                    createdBy = ownerId,
-                    expiresAt = Instant.now().plusSeconds(14 * 24 * 3600),
+        private fun save(owner: Owner = Owner.Team("team-4p8w2k9m1xza")): Operation =
+            operationRepository.save(
+                Operation(
+                    IdGenerator.operationId(),
+                    OperationType.VM_CREATE,
+                    "grn:${owner.id}:vm-k3m9x2p7q4ta",
+                    owner,
+                    "user-a1b2c3d4e5f6",
+                    now,
                 ),
             )
+
+        private fun reload(id: String): Operation {
+            entityManager.flush()
+            entityManager.clear()
+            return operationRepository.findById(id).orElseThrow()
+        }
+
+        @Test
+        fun `저장한 작업을 다시 꺼내면 대상 소유자와 상태를 그대로 돌려준다`() {
+            val saved = save(Owner.User("user-a1b2c3d4e5f6"))
+
+            val found = reload(saved.id)
+
+            assertEquals(Owner.User("user-a1b2c3d4e5f6"), found.targetOwner)
+            assertEquals(OperationStatus.QUEUED, found.status)
+            assertEquals(OperationStage.QUEUED, found.stage)
+            assertNull(found.error)
+        }
+
+        @Test
+        fun `실패 원인과 끝난 시각을 저장한다`() {
+            val saved = save()
+            saved.attachJob("job-5f6g7h8j9k2m", now)
+            saved.report(OperationStatus.FAILED, OperationStage.CLONING, 0, OperationError("OPERATION_FAILED", "실패", true), now)
+
+            val found = reload(saved.id)
+
+            assertEquals("job-5f6g7h8j9k2m", found.jobId)
+            assertEquals(OperationError("OPERATION_FAILED", "실패", true), found.error)
+            assertEquals(now, found.finishedAt)
+        }
+
+        @Test
+        fun `진행 중이고 Infra에 맡긴 작업만 폴링 대상이다`() {
+            val active = save().apply { attachJob("job-5f6g7h8j9k2m", now) }
+            save()
+            save().apply {
+                attachJob("job-6g7h8j9k2m3n", now)
+                report(OperationStatus.SUCCEEDED, OperationStage.NETWORKING, 0, null, now)
+            }
+            entityManager.flush()
+
+            val ids = operationRepository.findAllByFinishedAtIsNullAndJobIdIsNotNull().map { it.id }
+
+            assertEquals(listOf(active.id), ids)
+        }
+
+        @Test
+        fun `보관 기간이 지난 작업은 조회에서 빠지고 정리에서 지워진다`() {
+            val old = save().apply { report(OperationStatus.SUCCEEDED, OperationStage.RUNNING, 0, null, now.minus(Duration.ofDays(31))) }
+            val recent = save().apply { report(OperationStatus.SUCCEEDED, OperationStage.RUNNING, 0, null, now) }
+            entityManager.flush()
+
+            assertNull(operationReader.findById(old.id))
+            assertNotNull(operationReader.findById(recent.id))
+
+            assertEquals(1, operationRepository.deleteFinishedBefore(now.minus(Duration.ofDays(30))))
+        }
     }

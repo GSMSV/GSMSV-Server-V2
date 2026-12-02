@@ -1,7 +1,6 @@
 package com.gsmsv.api.database.controller
 
-import com.gsmsv.api.database.dto.CreateDatabaseResponse
-import com.gsmsv.api.database.dto.CreatedDatabaseResourceResponse
+import com.gsmsv.api.database.dto.DatabaseOperationResource
 import com.gsmsv.api.database.service.DatabaseProvisionService
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.TeamLoader
@@ -10,6 +9,7 @@ import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
+import com.gsmsv.api.operation.dto.OperationAcceptedResponse
 import com.gsmsv.api.operation.dto.OperationRefResponse
 import com.gsmsv.api.support.ApiWebMvcTest
 import com.gsmsv.api.support.TestTokens
@@ -42,9 +42,9 @@ class DatabaseCreateControllerTest(
 
     private val team = Team(TEAM_ID, "팀", TeamStatus.APPROVED)
     private val response =
-        CreateDatabaseResponse(
-            OperationRefResponse("op-4p8w2k9m1xza", "db.create", "running", "running"),
-            CreatedDatabaseResourceResponse("grn:$ME:db-k3m9x2p7q4ta", "creating"),
+        OperationAcceptedResponse(
+            OperationRefResponse("op-4p8w2k9m1xza", "db.create", "queued", "queued"),
+            DatabaseOperationResource("grn:$ME:db-k3m9x2p7q4ta", "creating"),
         )
 
     @Test
@@ -60,7 +60,7 @@ class DatabaseCreateControllerTest(
                 status { isAccepted() }
                 jsonPath("$.operation.id") { value("op-4p8w2k9m1xza") }
                 jsonPath("$.operation.type") { value("db.create") }
-                jsonPath("$.operation.status") { value("running") }
+                jsonPath("$.operation.status") { value("queued") }
                 jsonPath("$.resource.grn") { value("grn:$ME:db-k3m9x2p7q4ta") }
                 jsonPath("$.resource.status") { value("creating") }
                 jsonPath("$.password") { doesNotExist() }

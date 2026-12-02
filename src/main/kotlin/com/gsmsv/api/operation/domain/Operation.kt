@@ -1,49 +1,76 @@
 package com.gsmsv.api.operation.domain
 
+import com.gsmsv.api.global.authorization.OperationRecord
+import com.gsmsv.api.global.authorization.Owner
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
-import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
+import java.time.Duration
 import java.time.Instant
 
 /**
- * 오래 걸리는 작업 하나 (C7). 요청은 접수하자마자 202로 답하고 일은 뒤에서 이어서 한다.
+ * 오래 걸리는 작업 1건. 진실은 Server DB에 있고, Infra 작업 상태는 폴링해서 옮겨 적는다 (Kotlin·Go 경계 6.1).
  *
- * 대상 자원은 종류([resourceType], 예: `db`)와 id로 가리킨다. 상태는 메서드로만 바꾼다.
+ * 대상 자원([targetGrn])과 그 소유자는 등록할 때 로더가 돌려준 자원의 DB 값으로 정하고 바꾸지 않는다.
+ * 끝난 상태가 되면 더는 바뀌지 않는다.
  */
 @Entity
 @Table(name = "operations")
 class Operation(
     @Id
     @Column(length = 15, nullable = false)
-    val id: String,
-    /** 작업 종류. 앞부분이 대상 자원의 접두사와 같다 (예: `db.create`) */
-    @Column(nullable = false, updatable = false, length = 32)
-    val type: String,
-    @Column(name = "resource_type", nullable = false, updatable = false, length = 8)
-    val resourceType: String,
-    @Column(name = "resource_id", nullable = false, updatable = false, length = 15)
-    val resourceId: String,
-    @Column(name = "requested_by", nullable = false, updatable = false, length = 17)
-    val requestedBy: String,
-    initialCreatedAt: Instant = Instant.now(),
-) {
+    override val id: String,
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, updatable = false, length = 24)
+    val type: OperationType,
+    @Column(name = "target_grn", nullable = false, updatable = false, length = 80)
+    val targetGrn: String,
+    targetOwner: Owner,
+    @Column(name = "created_by", nullable = false, updatable = false, length = 17)
+    val createdBy: String,
+    initialCreatedAt: Instant,
+) : OperationRecord {
+    @Enumerated(EnumType.STRING)
+    @Column(name = "owner_type", nullable = false, updatable = false, length = 8)
+    private val ownerType: OwnerType =
+        when (targetOwner) {
+            is Owner.User -> OwnerType.USER
+            is Owner.Team -> OwnerType.TEAM
+        }
+
+    @Column(name = "owner_id", nullable = false, updatable = false, length = 17)
+    private val ownerId: String = targetOwner.id
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
-    final var status: OperationStatus = OperationStatus.RUNNING
+    final var status: OperationStatus = OperationStatus.QUEUED
         private set
 
-    /** 진행 단계. 단계를 나누지 않는 작업은 `running` 하나다. 끝나면 비운다 */
-    @Column(length = 16)
-    final var stage: String? = STAGE_RUNNING
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    final var stage: OperationStage = OperationStage.QUEUED
+        private set
+
+    @Column(name = "queue_position", nullable = false)
+    final var queuePosition: Int = 0
+        private set
+
+    /** Infra가 돌려준 작업 id. 사용자에게 보이지 않는다 */
+    @Column(name = "job_id", length = 64)
+    final var jobId: String? = null
         private set
 
     @Column(name = "error_code", length = 64)
-    final var errorCode: String? = null
-        private set
+    private var errorCode: String? = null
+
+    @Column(name = "error_message", columnDefinition = "text")
+    private var errorMessage: String? = null
+
+    @Column(name = "error_retryable")
+    private var errorRetryable: Boolean? = null
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = initialCreatedAt
@@ -56,31 +83,69 @@ class Operation(
     final var finishedAt: Instant? = null
         private set
 
-    fun succeed(at: Instant = Instant.now()) {
-        check(status == OperationStatus.RUNNING) { "진행 중인 작업만 성공으로 끝낼 수 있습니다." }
-        status = OperationStatus.SUCCEEDED
-        stage = null
-        finishedAt = at
-    }
+    override val targetOwner: Owner
+        get() =
+            when (ownerType) {
+                OwnerType.USER -> Owner.User(ownerId)
+                OwnerType.TEAM -> Owner.Team(ownerId)
+            }
 
-    /** 실패 원인은 오류 `code`만 남긴다. 접속 주소 같은 내부 정보는 담지 않는다 */
-    fun fail(
-        code: String,
-        at: Instant = Instant.now(),
+    val error: OperationError?
+        get() {
+            val code = errorCode ?: return null
+            return OperationError(code, errorMessage.orEmpty(), errorRetryable ?: false)
+        }
+
+    /** Infra에 작업을 맡기고 받은 작업 id를 붙인다. 같은 id를 다시 붙이면 아무 일도 하지 않는다 */
+    fun attachJob(
+        jobId: String,
+        at: Instant,
     ) {
-        check(status == OperationStatus.RUNNING) { "진행 중인 작업만 실패로 끝낼 수 있습니다." }
-        status = OperationStatus.FAILED
-        errorCode = code
-        stage = null
-        finishedAt = at
+        if (this.jobId == jobId) return
+        check(this.jobId == null) { "이미 다른 Infra 작업이 붙은 operation입니다." }
+        check(!status.finished) { "끝난 operation에는 Infra 작업을 붙일 수 없습니다." }
+        this.jobId = jobId
+        updatedAt = at
     }
 
-    @PreUpdate
-    fun updateTimestamp() {
-        updatedAt = Instant.now()
+    /**
+     * 상태를 바꾼다. 이미 끝났거나 바뀐 값이 없으면 아무 일도 하지 않고 false를 돌려준다.
+     *
+     * @param error [OperationStatus.FAILED]일 때만 넘긴다
+     */
+    fun report(
+        status: OperationStatus,
+        stage: OperationStage,
+        queuePosition: Int,
+        error: OperationError?,
+        at: Instant,
+    ): Boolean {
+        require((status == OperationStatus.FAILED) == (error != null)) { "실패한 작업에만 원인이 있습니다." }
+        require(queuePosition >= 0) { "대기 순서는 0 이상입니다." }
+        if (this.status.finished) return false
+        // 계약상 대기 순서는 queued일 때만 뜻이 있고 그 밖에는 0이다
+        val position = if (status == OperationStatus.QUEUED) queuePosition else 0
+        if (this.status == status && this.stage == stage && this.queuePosition == position) return false
+
+        this.status = status
+        this.stage = stage
+        this.queuePosition = position
+        errorCode = error?.code
+        errorMessage = error?.message
+        errorRetryable = error?.retryable
+        updatedAt = at
+        if (status.finished) finishedAt = at
+        return true
     }
 
-    companion object {
-        const val STAGE_RUNNING = "running"
+    /** 끝난 지 [retention]이 지났으면 더는 조회할 수 없다 */
+    fun isExpired(
+        now: Instant,
+        retention: Duration,
+    ): Boolean = finishedAt?.let { !it.plus(retention).isAfter(now) } ?: false
+
+    enum class OwnerType {
+        USER,
+        TEAM,
     }
 }

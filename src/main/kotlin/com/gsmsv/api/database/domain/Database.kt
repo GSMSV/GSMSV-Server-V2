@@ -9,6 +9,7 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
+import jakarta.persistence.Version
 import java.time.Instant
 
 /**
@@ -42,6 +43,10 @@ class Database(
     initialExpiresAt: Instant,
     initialCreatedAt: Instant = Instant.now(),
 ) : OwnedResource {
+    init {
+        require(isValidName(initialName)) { "DB 이름은 앞뒤 공백이 없는 1~30자여야 합니다." }
+    }
+
     @Column(nullable = false)
     final var name: String = initialName
         private set
@@ -53,6 +58,12 @@ class Database(
 
     @Column(name = "write_locked", nullable = false)
     final var writeLocked: Boolean = false
+        private set
+
+    /** 낙관적 잠금. 같은 행을 동시에 바꾸면 늦게 커밋하는 쪽이 실패한다. 처음 저장할 때 DB가 채운다 */
+    @Version
+    @Column(nullable = false)
+    final var version: Long? = null
         private set
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -75,6 +86,11 @@ class Database(
     final var passwordEncrypted: String? = null
         private set
 
+    /** 복원 중일 때만 있다. 요청을 받을 때 정한 복원 직전 백업 id로, 작업이 이 id로 덤프를 남긴다 (7.12) */
+    @Column(name = "restore_pre_backup_id", length = 15)
+    final var restorePreBackupId: String? = null
+        private set
+
     override val owner: Owner
         get() =
             when (ownerType) {
@@ -83,6 +99,7 @@ class Database(
             }
 
     fun rename(name: String) {
+        require(isValidName(name)) { "DB 이름은 앞뒤 공백이 없는 1~30자여야 합니다." }
         this.name = name
     }
 
@@ -129,8 +146,26 @@ class Database(
         writeLocked = false
     }
 
+    /** 백업에서 복원을 시작한다. 사용 중인 DB만 복원한다 (7.12) */
+    fun startRestoring(preRestoreBackupId: String) {
+        check(status == DatabaseStatus.ACTIVE) { "사용 중인 DB만 복원할 수 있습니다." }
+        status = DatabaseStatus.RESTORING
+        restorePreBackupId = preRestoreBackupId
+    }
+
+    /** 복원 작업이 끝나면 성공·실패와 관계없이 사용 중으로 돌아간다 */
+    fun finishRestoring() {
+        check(status == DatabaseStatus.RESTORING) { "복원 중인 DB가 아닙니다." }
+        status = DatabaseStatus.ACTIVE
+        restorePreBackupId = null
+    }
+
+    /** 만드는 중이거나 이미 삭제 중·삭제된 DB는 삭제를 시작할 수 없다 */
+    val canStartDeleting: Boolean
+        get() = status in DELETABLE
+
     fun startDeleting() {
-        check(status in DELETABLE) { "이 상태의 DB는 삭제를 시작할 수 없습니다." }
+        check(canStartDeleting) { "이 상태의 DB는 삭제를 시작할 수 없습니다." }
         status = DatabaseStatus.DELETING
     }
 
@@ -154,6 +189,11 @@ class Database(
     companion object {
         /** 계정당 동시 연결 수 (24번 DBaaS 7장). 설정값으로 옮길 때까지 기본값으로 둔다 */
         const val DEFAULT_MAX_CONNECTIONS = 10
+
+        private val NAME_LENGTH = 1..30
+
+        /** 앞뒤 공백을 지운 뒤 1~30자(글자 기준)인지. 사용자 입력은 지운 값을 넘긴다 */
+        fun isValidName(name: String): Boolean = name == name.trim() && name.codePointCount(0, name.length) in NAME_LENGTH
 
         private val DELETABLE = setOf(DatabaseStatus.ACTIVE, DatabaseStatus.SUSPENDED, DatabaseStatus.FAILED)
 

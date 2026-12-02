@@ -26,19 +26,36 @@ enum class ErrorCode(
     ALREADY_MEMBER(HttpStatus.CONFLICT, "이미 팀원입니다."),
     CONFLICT(HttpStatus.CONFLICT, "요청이 현재 상태와 충돌합니다."),
     NOT_SUPPORTED_FOR_DEDICATED(HttpStatus.CONFLICT, "전용형에서는 지원하지 않는 동작입니다."),
+    EXTENSION_NOT_YET_AVAILABLE(HttpStatus.CONFLICT, "아직 사용 기간을 연장할 수 없습니다."),
     TEAM_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인되지 않은 팀은 이 동작을 할 수 없습니다."),
     INVITATION_EMAIL_MISMATCH(HttpStatus.FORBIDDEN, "초대 대상 이메일과 로그인한 계정이 다릅니다."),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "자원을 찾을 수 없습니다."),
     GONE(HttpStatus.GONE, "초대가 만료되었거나 더 이상 유효하지 않습니다."),
     VM_NO_INTERNAL_IP(HttpStatus.CONFLICT, "VM에 내부 IP가 아직 없습니다."),
 
+    // VM 관리의 409 오류 (Contracts-V2 openapi/vm.yaml 오류 표)
+    VM_NOT_READY(HttpStatus.CONFLICT, "만드는 중이거나 만들지 못한 VM입니다."),
+    VM_EXPIRED(HttpStatus.CONFLICT, "만료로 정지된 VM입니다. 사용 기간을 연장한 뒤 다시 시도해 주세요."),
+    VM_INITIALIZING(HttpStatus.CONFLICT, "VM 초기 설정이 아직 끝나지 않았습니다. 잠시 뒤 다시 시도해 주세요."),
+    OPERATION_IN_PROGRESS(HttpStatus.CONFLICT, "이 VM에 끝나지 않은 작업이 있습니다. 작업이 끝난 뒤 다시 시도해 주세요."),
+    DISK_SHRINK_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "SSD는 줄일 수 없습니다."),
+
     // 같은 code는 상태도 하나다. 네트워크 명세(network.yaml)는 개수 한도 초과를 422, 앱 명세(app.yaml)는 409로 정했다
     QUOTA_EXCEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "개수 한도를 초과했습니다."),
     APP_QUOTA_EXCEEDED(HttpStatus.CONFLICT, "앱 개수 한도를 초과했습니다."),
     WRITE_LOCKED_OWNER(HttpStatus.UNPROCESSABLE_CONTENT, "용량을 넘어 쓰기가 막힌 상태라 새 DB를 만들 수 없습니다."),
+    IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT, "같은 Idempotency-Key로 다른 요청을 보냈습니다."),
+
+    // VM 생성의 422 오류 (Contracts-V2 openapi/vm.yaml VmCreateUnprocessable)
+    BELOW_MIN_SPEC(HttpStatus.UNPROCESSABLE_CONTENT, "고른 운영체제의 최소 사양보다 작습니다."),
+    OVER_QUOTA_LEGACY(HttpStatus.UNPROCESSABLE_CONTENT, "이미 한도보다 많이 쓰고 있어 새로 만들 수 없습니다."),
+    POOL_EXHAUSTED(HttpStatus.UNPROCESSABLE_CONTENT, "전체 자원이 부족해 지금은 만들 수 없습니다."),
+    NO_NODE_CAPACITY(HttpStatus.UNPROCESSABLE_CONTENT, "이 사양이 들어갈 자리가 없습니다. 사양을 줄여 다시 시도해 주세요."),
     ENDPOINT_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 API가 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "이 API에서 지원하지 않는 HTTP 메서드입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 Content-Type입니다."),
+    PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "업로드 파일 크기가 제한을 초과했습니다."),
+    UNSUPPORTED_IMAGE(HttpStatus.BAD_REQUEST, "지원하지 않는 이미지 형식입니다."),
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
     GATEWAY_SYNC_FAILED(HttpStatus.BAD_GATEWAY, "게이트웨이 반영에 실패했습니다."),
     UPSTREAM_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "가상화 서버가 응답하지 않습니다."),

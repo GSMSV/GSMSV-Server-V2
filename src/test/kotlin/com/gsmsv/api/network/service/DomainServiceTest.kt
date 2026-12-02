@@ -93,6 +93,19 @@ class DomainServiceTest {
     }
 
     @Test
+    fun `라우트에서 빠진 도메인은 synced였어도 pending으로 바꾼다`() {
+        // 삭제를 시작해 활성 목록에서 빠진 VM의 도메인
+        val deleting = HttpsDomain("domain-7m3k9p2x", OTHER_VM, "old-app", 3000).also { it.markSynced() }
+        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(deleting)
+        every { vmService.internalIpsOf(any()) } returns emptyMap()
+
+        service.resyncRoutes()
+
+        assertTrue(infraClient.currentRoutes().isEmpty())
+        assertEquals(SyncStatus.PENDING, deleting.syncStatus)
+    }
+
+    @Test
     fun `예약어는 400 VALIDATION_FAILED다`() {
         val error = assertThrows<BusinessException> { service.create(activeVm(), "admin", 8080) }
 
