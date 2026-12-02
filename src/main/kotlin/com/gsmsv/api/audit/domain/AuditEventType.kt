@@ -27,6 +27,9 @@ enum class AuditEventType {
     /** VM 사양 변경을 맡겼다 */
     VM_RESIZE,
     VM_DELETE,
+    TEAM_DEVOPS_GRANTED,
+    TEAM_DEVOPS_REVOKED,
+    TEAM_LEADER_TRANSFERRED,
     ;
 
     /** API에 보이는 이름. 계약 audit 명세의 `AuditEventType`은 소문자 snake_case다 */

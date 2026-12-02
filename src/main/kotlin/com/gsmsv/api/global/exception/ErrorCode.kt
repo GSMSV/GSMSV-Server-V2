@@ -24,6 +24,8 @@ enum class ErrorCode(
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "이 동작을 할 권한이 없습니다."),
     ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 이름입니다."),
     ALREADY_MEMBER(HttpStatus.CONFLICT, "이미 팀원입니다."),
+    CANNOT_REMOVE_LEADER(HttpStatus.CONFLICT, "팀장은 팀에서 제외할 수 없습니다."),
+    LAST_TEAM_MEMBER(HttpStatus.CONFLICT, "마지막 팀원은 탈퇴할 수 없습니다."),
     CONFLICT(HttpStatus.CONFLICT, "요청이 현재 상태와 충돌합니다."),
     NOT_SUPPORTED_FOR_DEDICATED(HttpStatus.CONFLICT, "전용형에서는 지원하지 않는 동작입니다."),
     EXTENSION_NOT_YET_AVAILABLE(HttpStatus.CONFLICT, "아직 사용 기간을 연장할 수 없습니다."),
