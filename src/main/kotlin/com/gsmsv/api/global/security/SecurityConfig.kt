@@ -67,6 +67,7 @@ class SecurityConfig : WebMvcConfigurer {
                 "/api/v2/auth/token-exchange",
                 "/api/v2/auth/refresh",
                 "/api/v2/auth/logout",
+                "/api/v2/github/callback",
             )
     }
 }

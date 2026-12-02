@@ -25,6 +25,7 @@ internal object IdPattern {
     const val TEAM_MEMBER_PREFIX = "mbr"
     const val NOTIFICATION_PREFIX = "ntf"
     const val OPERATION_PREFIX = "op"
+    const val GITHUB_CONNECTION_PREFIX = "ghc"
 
     val SERVICE_PREFIXES = ResourceType.entries.joinToString("|") { it.prefix }
     val SUB_RESOURCE_PREFIXES = SubResourceType.entries.joinToString("|") { it.prefix }

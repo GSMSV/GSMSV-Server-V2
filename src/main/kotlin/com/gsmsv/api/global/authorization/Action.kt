@@ -15,6 +15,9 @@ enum class Grant(
     /** 팀장, 또는 대상이 요청자 본인인 DevOps. 대상 사용자 id가 있어야 판단할 수 있다 */
     LEADER_OR_SELF_DEVOPS("팀장 또는 DevOps 본인"),
 
+    /** 팀장·DevOps, 또는 대상이 요청자 본인이면 역할과 관계없이 허용. 대상 사용자 id가 있어야 판단할 수 있다 */
+    LEADER_OR_DEVOPS_OR_SELF("팀장 또는 DevOps 또는 본인"),
+
     /** 팀 역할로는 할 수 없다. 관리자 규칙으로만 통과한다 */
     ADMIN_ONLY("관리자"),
 }
@@ -67,6 +70,12 @@ enum class Action(
     TRANSFER_LEADER(Grant.LEADER_ONLY),
 
     REVOKE_DEVOPS(Grant.LEADER_OR_SELF_DEVOPS),
+
+    /** GitHub 연결 시작·다시 연결, 저장소·브랜치 목록 (개인 연결은 본인, 팀 연결은 팀장·DevOps) */
+    MANAGE_GITHUB_CONNECTION(Grant.LEADER_OR_DEVOPS),
+
+    /** GitHub 연결 끊기 (개인 연결은 본인, 팀 연결은 팀장·DevOps 또는 그 연결을 시작한 사람) */
+    DISCONNECT_GITHUB_CONNECTION(Grant.LEADER_OR_DEVOPS_OR_SELF),
 
     APPROVE_TEAM(Grant.ADMIN_ONLY),
     APPROVE_DISBAND_TEAM(Grant.ADMIN_ONLY),
