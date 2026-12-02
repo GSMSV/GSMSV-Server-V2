@@ -3,6 +3,7 @@ package com.gsmsv.api.database.service
 import com.gsmsv.api.database.config.DatabaseProperties
 import com.gsmsv.api.database.domain.Database
 import com.gsmsv.api.database.domain.DatabaseEngine
+import com.gsmsv.api.database.domain.DatabaseStatus
 import com.gsmsv.api.database.dto.CreateDatabaseRequest
 import com.gsmsv.api.database.repository.DatabaseQuotaLock
 import com.gsmsv.api.database.repository.DatabaseRepository
@@ -32,6 +33,7 @@ class DatabaseProvisionServiceTest {
     private val repository = mockk<DatabaseRepository>()
     private val quotaLock = mockk<DatabaseQuotaLock>(relaxed = true)
     private val operations = mockk<OperationService>()
+    private val usageReader = mockk<DatabaseUsageReader>()
     private val properties =
         DatabaseProperties(
             DatabaseProperties.Connection(host = "db.example.com"),
@@ -39,13 +41,13 @@ class DatabaseProvisionServiceTest {
             DatabaseProperties.CountLimit(personal = 2, team = 4),
         )
     private val clock = Clock.fixed(Instant.parse("2026-11-14T09:00:00Z"), ZoneOffset.UTC)
-    private val service = DatabaseProvisionService(repository, quotaLock, operations, properties, clock)
+    private val service = DatabaseProvisionService(repository, quotaLock, usageReader, operations, properties, clock)
     private val user = AuthenticatedUser(ME, Role.USER)
     private val request = CreateDatabaseRequest("주문 서비스 DB", "mysql")
 
     init {
-        every { repository.existsByOwnerTypeAndOwnerIdAndWriteLockedTrueAndDeletedAtIsNull(any(), any()) } returns false
-        every { repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(any(), any()) } returns 0
+        every { usageReader.ownerUsedGib(any()) } returns 0.0
+        every { repository.countByOwnerTypeAndOwnerIdAndStatusNotAndDeletedAtIsNull(any(), any(), any()) } returns 0
         every { repository.save(any()) } answers { firstArg() }
         every { operations.register(any(), any<Database>(), any()) } answers {
             val database = secondArg<Database>()
@@ -98,7 +100,14 @@ class DatabaseProvisionServiceTest {
 
     @Test
     fun `한도에 닿으면 422 QUOTA_EXCEEDED이고 한도와 쓰는 개수를 알려 준다`() {
-        every { repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(Database.OwnerType.USER, ME) } returns 2
+        every {
+            repository.countByOwnerTypeAndOwnerIdAndStatusNotAndDeletedAtIsNull(
+                Database.OwnerType.USER,
+                ME,
+                DatabaseStatus.FAILED,
+            )
+        } returns
+            2
 
         val error = assertFailsWith<BusinessException> { service.createPersonal(user, request) }
 
@@ -110,13 +119,32 @@ class DatabaseProvisionServiceTest {
     }
 
     @Test
-    fun `쓰기가 막힌 소유자는 422 WRITE_LOCKED_OWNER이다`() {
-        every { repository.existsByOwnerTypeAndOwnerIdAndWriteLockedTrueAndDeletedAtIsNull(Database.OwnerType.USER, ME) } returns true
+    fun `공유 DB 용량을 넘은 소유자는 422 WRITE_LOCKED_OWNER이다`() {
+        // 개인 용량 한도는 1 GiB다
+        every { usageReader.ownerUsedGib(Owner.User(ME)) } returns 1.5
 
         val error = assertFailsWith<BusinessException> { service.createPersonal(user, request) }
 
         assertEquals(ErrorCode.WRITE_LOCKED_OWNER, error.errorCode)
         verify(exactly = 0) { repository.save(any()) }
+    }
+
+    @Test
+    fun `팀은 팀 용량 한도로 쓰기 금지를 판단한다`() {
+        // 팀 용량 한도는 2 GiB라 1.5 GiB는 아직 쓸 수 있다
+        every { usageReader.ownerUsedGib(Owner.Team(TEAM_ID)) } returns 1.5
+        service.createTeam(user, Team(TEAM_ID, "팀", TeamStatus.APPROVED), request)
+
+        every { usageReader.ownerUsedGib(Owner.Team(TEAM_ID)) } returns 2.5
+        val error = assertFailsWith<BusinessException> { service.createTeam(user, Team(TEAM_ID, "팀", TeamStatus.APPROVED), request) }
+        assertEquals(ErrorCode.WRITE_LOCKED_OWNER, error.errorCode)
+    }
+
+    @Test
+    fun `발급에 실패한 DB는 한도에 세지 않는다`() {
+        service.createPersonal(user, request)
+
+        verify { repository.countByOwnerTypeAndOwnerIdAndStatusNotAndDeletedAtIsNull(Database.OwnerType.USER, ME, DatabaseStatus.FAILED) }
     }
 
     @Test
@@ -131,7 +159,9 @@ class DatabaseProvisionServiceTest {
         val team = Team(TEAM_ID, "팀", TeamStatus.APPROVED)
         val saved = slot<Database>()
         every { repository.save(capture(saved)) } answers { firstArg() }
-        every { repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(Database.OwnerType.TEAM, TEAM_ID) } returns 3
+        every {
+            repository.countByOwnerTypeAndOwnerIdAndStatusNotAndDeletedAtIsNull(Database.OwnerType.TEAM, TEAM_ID, DatabaseStatus.FAILED)
+        } returns 3
 
         val response = service.createTeam(user, team, request)
 
@@ -143,7 +173,9 @@ class DatabaseProvisionServiceTest {
 
     @Test
     fun `팀이 4개를 가지고 있으면 팀 DB도 한도 초과다`() {
-        every { repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(Database.OwnerType.TEAM, TEAM_ID) } returns 4
+        every {
+            repository.countByOwnerTypeAndOwnerIdAndStatusNotAndDeletedAtIsNull(Database.OwnerType.TEAM, TEAM_ID, DatabaseStatus.FAILED)
+        } returns 4
 
         val error = assertFailsWith<BusinessException> { service.createTeam(user, Team(TEAM_ID, "팀", TeamStatus.APPROVED), request) }
 

@@ -44,7 +44,7 @@ class Database(
     initialCreatedAt: Instant = Instant.now(),
 ) : OwnedResource {
     init {
-        require(isValidName(initialName)) { "DB 이름은 앞뒤 공백·제어 문자가 없는 1~30자여야 합니다." }
+        require(isValidName(initialName)) { NAME_RULE_MESSAGE }
     }
 
     @Column(nullable = false)
@@ -99,7 +99,7 @@ class Database(
             }
 
     fun rename(name: String) {
-        require(isValidName(name)) { "DB 이름은 앞뒤 공백·제어 문자가 없는 1~30자여야 합니다." }
+        require(isValidName(name)) { NAME_RULE_MESSAGE }
         this.name = name
     }
 

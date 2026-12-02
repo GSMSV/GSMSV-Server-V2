@@ -3,6 +3,7 @@ package com.gsmsv.api.database.service
 import com.gsmsv.api.database.config.DatabaseProperties
 import com.gsmsv.api.database.domain.Database
 import com.gsmsv.api.database.domain.DatabaseEngine
+import com.gsmsv.api.database.domain.DatabaseStatus
 import com.gsmsv.api.database.dto.CreateDatabaseRequest
 import com.gsmsv.api.database.dto.DatabaseOperationResource
 import com.gsmsv.api.database.repository.DatabaseQuotaLock
@@ -38,6 +39,7 @@ import java.time.Instant
 class DatabaseProvisionService(
     private val databaseRepository: DatabaseRepository,
     private val quotaLock: DatabaseQuotaLock,
+    private val usageReader: DatabaseUsageReader,
     private val operationService: OperationService,
     private val properties: DatabaseProperties,
     private val clock: Clock = Clock.systemUTC(),
@@ -78,10 +80,12 @@ class DatabaseProvisionService(
         val ownerType = if (owner is Owner.User) Database.OwnerType.USER else Database.OwnerType.TEAM
 
         quotaLock.lock(ownerType, owner.id)
-        if (databaseRepository.existsByOwnerTypeAndOwnerIdAndWriteLockedTrueAndDeletedAtIsNull(ownerType, owner.id)) {
+        // 쓰기 금지는 소유자 단위다. 사용량 조회(DatabaseQuotaService)와 같은 기준으로 공유 DB 용량을 넘었는지 본다
+        val storageLimitGib = if (owner is Owner.User) properties.storageLimit.personalGib else properties.storageLimit.teamGib
+        if (usageReader.ownerUsedGib(owner) > storageLimitGib) {
             throw BusinessException(ErrorCode.WRITE_LOCKED_OWNER)
         }
-        val used = databaseRepository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(ownerType, owner.id)
+        val used = databaseRepository.countByOwnerTypeAndOwnerIdAndStatusNotAndDeletedAtIsNull(ownerType, owner.id, DatabaseStatus.FAILED)
         if (used >= countLimit) {
             throw BusinessException(ErrorCode.QUOTA_EXCEEDED, details = mapOf("limit" to countLimit, "used" to used))
         }

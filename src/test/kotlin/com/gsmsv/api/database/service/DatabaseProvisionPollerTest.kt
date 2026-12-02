@@ -82,16 +82,17 @@ class DatabaseProvisionPollerTest {
     }
 
     @Test
-    fun `성공을 기록하지 못하면 만든 database를 지우고 실패로 마무리한다`() {
+    fun `성공을 기록하지 못해도 직접 지우지 않고 실패로 마무리해 완료 처리에 맡긴다`() {
+        // 커밋은 됐는데 응답만 끊겼을 수 있다. 이미 끝난 operation이면 실패 기록은 아무 일도 하지 않는다
         every { operations.finishWithoutJob(OPERATION_ID, null) } throws IllegalStateException("기록 실패")
 
         poller.poll()
 
         verifyOrder {
             provisioner.create(DB_ID, any(), any())
-            provisioner.drop(DB_ID)
             operations.finishWithoutJob(OPERATION_ID, match { it.code == "OPERATION_FAILED" })
         }
+        verify(exactly = 0) { provisioner.drop(any()) }
     }
 
     @Test

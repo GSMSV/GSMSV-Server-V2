@@ -14,17 +14,15 @@ interface DatabaseRepository : JpaRepository<Database, String> {
     /** 백업 작업이 대상 DB를 고를 때만 쓴다. id로 찾는 길이 아니다 */
     fun findAllByStatusIn(statuses: Collection<DatabaseStatus>): List<Database>
 
-    /** 한도 사용량을 센다. 삭제가 끝나기 전(삭제 중·정지 유예)의 DB도 센다 (Contracts-V2 policies/quota.md 1장) */
-    fun countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(
+    /**
+     * 한도 사용량을 센다. 삭제가 끝나기 전(삭제 중·정지 유예)의 DB도 센다 (Contracts-V2 policies/quota.md 1장).
+     * [excluded]에는 `failed`를 넘긴다. 발급에 실패한 DB는 공유 DB 서버에 남은 것을 지웠으므로 자리를 차지하지 않는다 (#223)
+     */
+    fun countByOwnerTypeAndOwnerIdAndStatusNotAndDeletedAtIsNull(
         ownerType: Database.OwnerType,
         ownerId: String,
+        excluded: DatabaseStatus,
     ): Long
-
-    /** 용량을 넘어 쓰기가 막힌 DB가 하나라도 있으면 그 소유자는 새 DB를 만들 수 없다 */
-    fun existsByOwnerTypeAndOwnerIdAndWriteLockedTrueAndDeletedAtIsNull(
-        ownerType: Database.OwnerType,
-        ownerId: String,
-    ): Boolean
 
     fun countByOwnerTypeAndOwnerIdAndIsolationAndDeletedAtIsNull(
         ownerType: Database.OwnerType,

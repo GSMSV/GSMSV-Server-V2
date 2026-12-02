@@ -32,7 +32,8 @@ private val log = KotlinLogging.logger {}
  * 서버가 여러 대여도 한 대만 돌도록 advisory lock을 잡고, 잡은 동안 작업을 끝까지 한다. 그래서 폴링을 시작할 때 이미 `running`인
  * operation은 앞선 폴링이 재시작·배포로 끊긴 것이고, `OPERATION_INTERRUPTED`로 실패 처리한다 (남은 database·계정은 완료 처리가 지운다).
  *
- * 공유 DB 서버를 기다리는 동안 앱 DB 커넥션을 잡지 않도록 만드는 일은 단계 트랜잭션 밖에서 하고, 앞뒤 기록만 짧은 트랜잭션으로 한다.
+ * 만드는 일은 단계 트랜잭션 밖에서 하고 앞뒤 기록만 짧은 트랜잭션으로 해서, 기록 단계가 외부 DDL을 기다리며 잠기지 않게 한다.
+ * 다만 잠금 트랜잭션이 폴링 내내 커넥션 하나를 잡고, 단계마다 커넥션을 하나 더 쓴다 (폴러 하나에 최대 2개).
  * 비밀번호는 저장하지 않고 이 작업에서 만들어, 계정을 만든 뒤에만 암호화해 저장한다.
  */
 @Component
@@ -88,7 +89,11 @@ class DatabaseProvisionPoller(
         if (error != null) inStep { operationService.finishWithoutJob(operation.id, error) }
     }
 
-    /** 공유 DB 서버에 만들고 성공을 기록한다. 기록하지 못하면 만든 것을 지우고 예외를 다시 던진다 */
+    /**
+     * 공유 DB 서버에 만들고 성공을 기록한다. 기록하다 예외가 나도 여기서 지우지 않는다.
+     * 커밋은 됐는데 응답만 끊겼을 수 있어서다. 실제로 기록되지 않았다면 operation이 실패나 중단으로 끝나고,
+     * 그때 [DatabaseCreateCompletionHandler]가 남은 database·계정을 지운다
+     */
     private fun create(operation: Operation) {
         val provisioner = provisionerProvider.requireAvailable()
         val cipher = checkNotNull(cipherProvider.ifAvailable) { "DB 비밀번호 암호화 키가 설정되지 않았습니다." }
@@ -96,34 +101,17 @@ class DatabaseProvisionPoller(
         val password = DatabasePasswordGenerator.generate()
         val encrypted = cipher.encrypt(password)
         provisioner.create(database.id, password, database.maxConnections)
-        try {
-            inStep {
-                val current = loadDatabase(operation)
-                current.changePassword(encrypted)
-                databaseRepository.saveAndFlush(current)
-                // 완료 처리가 같은 트랜잭션에서 DB를 active로 바꾼다
-                operationService.finishWithoutJob(operation.id, null)
-            }
-        } catch (e: RuntimeException) {
-            // 기록하지 못한 database와 계정은 아무도 지우지 못하는 고아가 되므로 남기지 않는다
-            dropQuietly(provisioner, database.id)
-            throw e
+        inStep {
+            val current = loadDatabase(operation)
+            current.changePassword(encrypted)
+            databaseRepository.saveAndFlush(current)
+            // 완료 처리가 같은 트랜잭션에서 DB를 active로 바꾼다
+            operationService.finishWithoutJob(operation.id, null)
         }
     }
 
     // 요청 밖의 내부 작업이라 SYSTEM으로 같은 로더를 지난다. 행은 단계마다 새로 읽어 분리된 엔티티를 저장하지 않는다
     private fun loadDatabase(operation: Operation): Database = loader.load(SystemActor, operation.targetGrn, Action.VIEW, reader)
-
-    private fun dropQuietly(
-        provisioner: SharedDatabaseProvisioner,
-        databaseId: String,
-    ) {
-        try {
-            provisioner.drop(databaseId)
-        } catch (e: RuntimeException) {
-            log.error { "만들다 만 database를 정리하지 못했습니다. 직접 정리가 필요합니다. db=$databaseId 원인=${e::class.simpleName}" }
-        }
-    }
 
     private fun <T> inStep(block: () -> T): T = checkNotNull(stepTransaction.execute { block() })
 
