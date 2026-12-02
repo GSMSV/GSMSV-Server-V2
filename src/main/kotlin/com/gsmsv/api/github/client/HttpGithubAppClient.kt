@@ -169,7 +169,7 @@ class HttpGithubAppClient(
                         .body(String::class.java)
                 }
             } catch (e: ClientErrorException) {
-                throw upstreamUnavailable("get-repo")
+                throw clientErrorToResponse("get-repo", e.status)
             }
         val defaultBranch = mapper.readValue(repoBody, GithubRepoResponse::class.java).defaultBranch
         val page = decodePage(cursor)
@@ -193,8 +193,9 @@ class HttpGithubAppClient(
             .header(HttpHeaders.AUTHORIZATION, "Bearer $token")
             .exchange { _, response ->
                 if (!response.statusCode.is2xxSuccessful) {
-                    log.warn { "GitHub API 호출 실패: operation=$operation, status=${response.statusCode.value()}" }
-                    throw upstreamUnavailable(operation)
+                    val status = response.statusCode.value()
+                    log.warn { "GitHub API 호출 실패: operation=$operation, status=$status" }
+                    throw clientErrorToResponse(operation, status)
                 }
                 val body = response.bodyTo(String::class.java) ?: throw upstreamUnavailable(operation)
                 val items =
@@ -273,6 +274,12 @@ class HttpGithubAppClient(
         log.warn { "GitHub API 호출 실패: operation=$operation, reason=응답 없음" }
         return BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE, message = UNAVAILABLE_MESSAGE)
     }
+
+    /** 404(연결로 볼 수 없는 저장소)는 UPSTREAM_UNAVAILABLE이 아니라 RESOURCE_NOT_FOUND다. 나머지 4xx는 그대로 업스트림 실패로 본다 */
+    private fun clientErrorToResponse(
+        operation: String,
+        status: Int,
+    ): BusinessException = if (status == NOT_FOUND) BusinessException(ErrorCode.RESOURCE_NOT_FOUND) else upstreamUnavailable(operation)
 
     private fun decodePage(cursor: String?): Int =
         cursor?.let { String(Base64.getUrlDecoder().decode(it), Charsets.UTF_8).toIntOrNull() ?: 1 } ?: 1

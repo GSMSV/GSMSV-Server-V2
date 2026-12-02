@@ -9,7 +9,7 @@ import com.gsmsv.api.global.grn.IdParser
  * (Contracts-V2 `openapi/github.yaml`).
  *
  * [GithubConnectionRecord.connectedByUserId]를 [Grant.LEADER_OR_DEVOPS_OR_SELF] 판단의 대상으로 넘긴다.
- * 그래서 팀 연결은 팀장·DevOps 또는 그 연결을 시작한 사람이 끊을 수 있다(역할이 바뀌거나 팀을 나가도 같다).
+ * 그래서 팀 연결은 팀장·DevOps 또는 그 연결을 시작한 사람이 끊을 수 있다(역할이 바뀌어도 같다. 팀을 나간 사람은 404가 된다).
  */
 class GithubConnectionLoader(
     private val policy: AuthorizationPolicy,

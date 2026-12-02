@@ -7,6 +7,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.junit.jupiter.api.Test
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -21,11 +22,12 @@ class GithubConnectionTimeoutPollerTest {
 
         poller.poll()
 
+        // 계약(openapi/github.yaml "상태" 표)의 5분 기준을 상수가 아니라 리터럴로 직접 검증한다
         verify {
             repository.failStaleConnecting(
                 GithubConnectionStatus.CONNECTING,
                 GithubConnectionStatus.FAILED,
-                now.minus(GithubConnectionStateService.STATE_TTL),
+                now.minus(Duration.ofMinutes(5)),
                 now,
             )
         }

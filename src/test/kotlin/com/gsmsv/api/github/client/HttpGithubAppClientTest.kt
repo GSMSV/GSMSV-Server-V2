@@ -150,6 +150,32 @@ class HttpGithubAppClientTest {
     }
 
     @Test
+    fun `연결로 볼 수 없는 저장소 목록 조회(404)는 RESOURCE_NOT_FOUND이고 UPSTREAM_UNAVAILABLE이 아니다`() {
+        apiServer
+            .expect(requestTo("http://api.test/app/installations/999/access_tokens"))
+            .andRespond(withSuccess("""{"token":"inst-token","expires_at":"2026-01-01T01:00:00Z"}""", MediaType.APPLICATION_JSON))
+        apiServer
+            .expect(requestTo("http://api.test/installation/repositories?per_page=20&page=1"))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        assertEquals(
+            ErrorCode.RESOURCE_NOT_FOUND,
+            assertFailsWith<BusinessException> { client.listRepositories("999", null, 20) }.errorCode,
+        )
+    }
+
+    @Test
+    fun `연결로 볼 수 없는 저장소의 브랜치 조회(404)도 RESOURCE_NOT_FOUND다`() {
+        apiServer
+            .expect(requestTo("http://api.test/app/installations/999/access_tokens"))
+            .andRespond(withSuccess("""{"token":"inst-token","expires_at":"2026-01-01T01:00:00Z"}""", MediaType.APPLICATION_JSON))
+        apiServer.expect(requestTo("http://api.test/repos/example/repo")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        val e = assertFailsWith<BusinessException> { client.listBranches("999", "example/repo", null, 20) }
+        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, e.errorCode)
+    }
+
+    @Test
     fun `설치 토큰은 만료 전까지 다시 요청하지 않는다`() {
         apiServer
             .expect(requestTo("http://api.test/app/installations/999/access_tokens"))
