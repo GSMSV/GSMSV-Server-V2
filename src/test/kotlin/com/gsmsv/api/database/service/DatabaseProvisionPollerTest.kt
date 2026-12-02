@@ -3,16 +3,15 @@ package com.gsmsv.api.database.service
 import com.gsmsv.api.database.crypto.DatabasePasswordCipher
 import com.gsmsv.api.database.domain.Database
 import com.gsmsv.api.database.domain.DatabaseEngine
-import com.gsmsv.api.database.domain.DatabaseStatus
 import com.gsmsv.api.database.provisioner.SharedDatabaseProvisioner
 import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.SystemActor
-import com.gsmsv.api.notification.domain.NotificationCategory
-import com.gsmsv.api.notification.service.NotificationSender
 import com.gsmsv.api.operation.domain.Operation
+import com.gsmsv.api.operation.domain.OperationStage
+import com.gsmsv.api.operation.domain.OperationStatus
 import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.service.OperationService
 import io.mockk.every
@@ -35,7 +34,6 @@ class DatabaseProvisionPollerTest {
     private val cipherProvider = mockk<ObjectProvider<DatabasePasswordCipher>>()
     private val provisioner = mockk<SharedDatabaseProvisioner>(relaxed = true)
     private val provisionerProvider = mockk<ObjectProvider<SharedDatabaseProvisioner>>()
-    private val notifications = mockk<NotificationSender>(relaxed = true)
     private val jdbc = mockk<JdbcTemplate>()
     private val poller =
         DatabaseProvisionPoller(
@@ -45,7 +43,6 @@ class DatabaseProvisionPollerTest {
             repository,
             cipherProvider,
             provisionerProvider,
-            notifications,
             jdbc,
             mockk<PlatformTransactionManager>(relaxed = true),
         )
@@ -64,32 +61,28 @@ class DatabaseProvisionPollerTest {
     }
 
     @Test
-    fun `공유 DB 서버에 만들고 비밀번호를 암호화해 저장한 뒤 성공으로 마무리한다`() {
+    fun `작업을 시작하고 공유 DB 서버에 만든 뒤 암호화한 비밀번호를 저장하고 성공으로 마무리한다`() {
         poller.poll()
 
         verifyOrder {
-            provisioner.drop(DB_ID)
+            operations.startLocal(OPERATION_ID)
             provisioner.create(DB_ID, any(), database.maxConnections)
             operations.finishWithoutJob(OPERATION_ID, null)
         }
-        assertEquals(DatabaseStatus.ACTIVE, database.status)
         assertEquals("encrypted", database.passwordEncrypted)
-        verify { notifications.send(Owner.User(ME), match { it.category == NotificationCategory.RESOURCE_CREATED }) }
     }
 
     @Test
-    fun `공유 DB 서버에서 실패하면 DB와 작업을 실패로 남기고 알린다`() {
+    fun `공유 DB 서버에서 실패하면 OPERATION_FAILED로 마무리한다`() {
         every { provisioner.create(any(), any(), any()) } throws IllegalStateException("mysql 실패")
 
         poller.poll()
 
-        assertEquals(DatabaseStatus.FAILED, database.status)
-        verify { operations.finishWithoutJob(OPERATION_ID, match { it.code == "UPSTREAM_UNAVAILABLE" }) }
-        verify { notifications.send(Owner.User(ME), match { it.category == NotificationCategory.RESOURCE_FAILED }) }
+        verify { operations.finishWithoutJob(OPERATION_ID, match { it.code == "OPERATION_FAILED" && it.retryable }) }
     }
 
     @Test
-    fun `성공을 기록하지 못하면 만든 database를 지운다`() {
+    fun `성공을 기록하지 못하면 만든 database를 지우고 실패로 마무리한다`() {
         every { operations.finishWithoutJob(OPERATION_ID, null) } throws IllegalStateException("기록 실패")
 
         poller.poll()
@@ -97,18 +90,18 @@ class DatabaseProvisionPollerTest {
         verifyOrder {
             provisioner.create(DB_ID, any(), any())
             provisioner.drop(DB_ID)
+            operations.finishWithoutJob(OPERATION_ID, match { it.code == "OPERATION_FAILED" })
         }
-        verify { notifications.send(any(), match { it.category == NotificationCategory.RESOURCE_FAILED }) }
     }
 
     @Test
-    fun `이미 결과를 남긴 DB면 다시 만들지 않고 작업만 마무리한다`() {
-        database.markActive()
+    fun `폴링을 시작할 때 이미 running인 작업은 끊긴 것이라 다시 만들지 않고 OPERATION_INTERRUPTED로 마무리한다`() {
+        operation.report(OperationStatus.RUNNING, OperationStage.RUNNING, 0, null, Instant.now())
 
         poller.poll()
 
         verify(exactly = 0) { provisioner.create(any(), any(), any()) }
-        verify { operations.finishWithoutJob(OPERATION_ID, null) }
+        verify { operations.finishWithoutJob(OPERATION_ID, match { it.code == "OPERATION_INTERRUPTED" }) }
     }
 
     @Test

@@ -1,17 +1,16 @@
 package com.gsmsv.api.database.dto
 
-import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Pattern
 
 /**
- * `name`은 앞뒤 공백을 지운 뒤 1~30자다 (공백으로만 이뤄진 값은 거절한다).
- * `engine`은 1차에서 `mysql`만 받는다. PostgreSQL은 두 번째 단계다 (24번 DBaaS).
+ * `name` 규칙(앞뒤 공백을 지운 뒤 1~30자, 제어 문자 금지)은 이름 수정(7.7)과 같아서 service가 `Database.isValidName`으로 검사한다.
+ * `engine`은 1차에서 `mysql`만 받는다. `postgresql`은 두 번째 단계라 400 `VALIDATION_FAILED`다 (24번 DBaaS).
  */
 data class CreateDatabaseRequest(
-    @field:NotBlank
-    @field:Pattern(regexp = "^\\s*(\\S|\\S.{0,28}\\S)\\s*$", message = "DB 이름은 공백 제거 후 1~30자여야 합니다.")
+    @field:NotNull
     val name: String,
-    @field:NotBlank
+    @field:NotNull
     @field:Pattern(regexp = "mysql", message = "지금은 mysql만 만들 수 있습니다.")
     val engine: String,
 )

@@ -87,6 +87,16 @@ class DatabaseProvisionServiceTest {
     }
 
     @Test
+    fun `비었거나 30자를 넘거나 제어 문자가 든 이름은 400 VALIDATION_FAILED이고 저장하지 않는다`() {
+        for (name in listOf("   ", "가".repeat(31), "주문\nDB")) {
+            val error = assertFailsWith<BusinessException> { service.createPersonal(user, CreateDatabaseRequest(name, "mysql")) }
+
+            assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
+        }
+        verify(exactly = 0) { repository.save(any()) }
+    }
+
+    @Test
     fun `한도에 닿으면 422 QUOTA_EXCEEDED이고 한도와 쓰는 개수를 알려 준다`() {
         every { repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(Database.OwnerType.USER, ME) } returns 2
 

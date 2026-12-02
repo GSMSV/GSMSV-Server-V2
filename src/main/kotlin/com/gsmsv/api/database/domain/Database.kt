@@ -44,7 +44,7 @@ class Database(
     initialCreatedAt: Instant = Instant.now(),
 ) : OwnedResource {
     init {
-        require(isValidName(initialName)) { "DB 이름은 앞뒤 공백이 없는 1~30자여야 합니다." }
+        require(isValidName(initialName)) { "DB 이름은 앞뒤 공백·제어 문자가 없는 1~30자여야 합니다." }
     }
 
     @Column(nullable = false)
@@ -99,7 +99,7 @@ class Database(
             }
 
     fun rename(name: String) {
-        require(isValidName(name)) { "DB 이름은 앞뒤 공백이 없는 1~30자여야 합니다." }
+        require(isValidName(name)) { "DB 이름은 앞뒤 공백·제어 문자가 없는 1~30자여야 합니다." }
         this.name = name
     }
 
@@ -192,8 +192,17 @@ class Database(
 
         private val NAME_LENGTH = 1..30
 
-        /** 앞뒤 공백을 지운 뒤 1~30자(글자 기준)인지. 사용자 입력은 지운 값을 넘긴다 */
-        fun isValidName(name: String): Boolean = name == name.trim() && name.codePointCount(0, name.length) in NAME_LENGTH
+        /** 이름 규칙을 어겼을 때 사용자에게 보이는 문구. 발급(7.2·7.3)과 이름 수정(7.7)이 같이 쓴다 */
+        const val NAME_RULE_MESSAGE = "DB 이름은 공백 제거 후 1~30자이고 제어 문자가 없어야 합니다."
+
+        /**
+         * 앞뒤 공백을 지운 뒤 1~30자(글자 기준)이고 제어 문자(줄바꿈·탭 등)가 없는지. 사용자 입력은 지운 값을 넘긴다.
+         * 이름은 화면에 보이는 별명이라 같은 소유자 안에서 겹쳐도 된다 (#223)
+         */
+        fun isValidName(name: String): Boolean =
+            name == name.trim() &&
+                name.codePointCount(0, name.length) in NAME_LENGTH &&
+                name.codePoints().noneMatch(Character::isISOControl)
 
         private val DELETABLE = setOf(DatabaseStatus.ACTIVE, DatabaseStatus.SUSPENDED, DatabaseStatus.FAILED)
 

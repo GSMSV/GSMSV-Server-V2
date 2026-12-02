@@ -13,6 +13,7 @@ import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.ResourceType
+import com.gsmsv.api.global.response.FieldErrorDetail
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
 import com.gsmsv.api.operation.domain.OperationType
@@ -30,9 +31,8 @@ import java.time.Instant
  *
  * 요청 안에서는 한도·쓰기 금지를 검사하고 `creating` DB와 operation을 저장해 202로 답한다.
  * 공유 DB 서버에 실제로 만드는 일은 [DatabaseProvisionPoller]가 끝나지 않은 `db.create` operation을 찾아 이어서 한다.
- * 서버가 재시작돼도 operation이 남아 있으므로 다음 폴링에서 다시 한다.
  *
- * **(미정)** 첫 사용 기간은 계약에 없다. VM 사용 기간 규칙(24번 DBaaS)에 따라 앱과 같게 개인 14일, 팀 31일로 둔다.
+ * 첫 사용 기간은 계약 `services/database.md`의 "VM 사용 기간 규칙을 그대로 따른다"에 따라 개인 14일, 팀 31일, 관리자 개인 DB는 팀과 같은 31일이다 (#223).
  */
 @Service
 class DatabaseProvisionService(
@@ -66,8 +66,14 @@ class DatabaseProvisionService(
         countLimit: Int,
         lifetime: Duration,
     ): OperationAcceptedResponse<DatabaseOperationResource> {
-        // 길이와 엔진은 요청 검증(Bean Validation)이 끝냈다
+        // 엔진은 요청 검증(Bean Validation)이 끝냈다. 이름은 이름 수정(7.7)과 같은 규칙으로 여기서 본다
         val name = request.name.trim()
+        if (!Database.isValidName(name)) {
+            throw BusinessException(
+                ErrorCode.VALIDATION_FAILED,
+                details = mapOf("fields" to listOf(FieldErrorDetail("name", Database.NAME_RULE_MESSAGE))),
+            )
+        }
         val engine = DatabaseEngine.MYSQL
         val ownerType = if (owner is Owner.User) Database.OwnerType.USER else Database.OwnerType.TEAM
 

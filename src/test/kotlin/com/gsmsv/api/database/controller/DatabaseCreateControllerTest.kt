@@ -125,7 +125,6 @@ class DatabaseCreateControllerTest(
             """{"name":"DB"}""",
             """{"name":"DB","engine":"oracle"}""",
             """{"name":"DB","engine":"postgresql"}""",
-            """{"name":"   ","engine":"mysql"}""",
             """{"engine":"mysql"}""",
         )) {
             mockMvc
@@ -136,21 +135,6 @@ class DatabaseCreateControllerTest(
                 }.andExpect { status { isBadRequest() } }
         }
         verify(exactly = 0) { provisionService.createPersonal(any(), any()) }
-    }
-
-    @Test
-    fun `이름은 공백을 뺀 1~30자만 받는다`() {
-        every { provisionService.createPersonal(any(), any()) } returns response
-        val tooLong = "가".repeat(31)
-        val okTrimmed = " " + "가".repeat(30) + " "
-        for (name in listOf(tooLong, okTrimmed)) {
-            mockMvc
-                .post("/api/v2/databases") {
-                    bearer(tokens.user(ME))
-                    contentType = MediaType.APPLICATION_JSON
-                    content = """{"name":"$name","engine":"mysql"}"""
-                }.andExpect { status { if (name == tooLong) isBadRequest() else isAccepted() } }
-        }
     }
 
     @Test
