@@ -2,12 +2,14 @@ package com.gsmsv.api.app.service
 
 import com.gsmsv.api.app.domain.App
 import com.gsmsv.api.app.domain.AppService
+import com.gsmsv.api.app.domain.AppServiceSourceType
 import com.gsmsv.api.app.dto.ServiceDetailResponse
 import com.gsmsv.api.app.dto.ServiceSummaryResponse
 import com.gsmsv.api.app.repository.AppCellRepository
 import com.gsmsv.api.app.repository.AppServiceRepository
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.Actor
+import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.PermissionsResolver
 import com.gsmsv.api.global.response.Cursor
 import com.gsmsv.api.global.response.CursorPage
@@ -21,6 +23,13 @@ class AppServiceQueryService(
     private val cellRepository: AppCellRepository,
     private val permissionsResolver: PermissionsResolver,
 ) {
+    @Transactional(readOnly = true)
+    fun findGitHubWebhookTargets(repo: String): List<GitHubWebhookTarget> =
+        serviceRepository
+            .findAllBySourceTypeAndRepo(AppServiceSourceType.GITHUB, repo)
+            .distinctBy { it.app.id }
+            .map { GitHubWebhookTarget(it.app.id, it.app.owner) }
+
     /** 8.40 서비스 목록. 만든 순서(생성 오래된 순)로 커서 페이지를 나눈다. */
     @Transactional(readOnly = true)
     fun list(
@@ -53,3 +62,8 @@ class AppServiceQueryService(
         val SERVICE_ACTIONS = listOf(Action.VIEW, Action.UPDATE, Action.DELETE)
     }
 }
+
+data class GitHubWebhookTarget(
+    val appId: String,
+    val owner: Owner,
+)

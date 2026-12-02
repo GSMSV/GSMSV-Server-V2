@@ -7,7 +7,9 @@ import com.gsmsv.api.notification.domain.NotificationSetting
 import com.gsmsv.api.notification.domain.NotificationSettingId
 import com.gsmsv.api.notification.dto.UpdateNotificationSettingItem
 import com.gsmsv.api.notification.repository.NotificationSettingRepository
+import com.gsmsv.api.user.domain.ConnectionProvider
 import com.gsmsv.api.user.dto.UserSummary
+import com.gsmsv.api.user.service.UserConnectionService
 import com.gsmsv.api.user.service.UserService
 import io.mockk.every
 import io.mockk.mockk
@@ -22,11 +24,13 @@ import kotlin.test.assertTrue
 class NotificationSettingServiceTest {
     private val settingRepository = mockk<NotificationSettingRepository>(relaxed = true)
     private val userService = mockk<UserService>()
-    private val service = NotificationSettingService(settingRepository, userService)
+    private val userConnectionService = mockk<UserConnectionService>()
+    private val service = NotificationSettingService(settingRepository, userService, userConnectionService)
 
     @Test
     fun `설정이 없으면 모두 켠 기본값을 보여 주고 필수 그룹만 locked다`() {
         every { settingRepository.findAllByIdUserId(USER_ID) } returns emptyList()
+        every { userConnectionService.isConnected(USER_ID, ConnectionProvider.DISCORD) } returns false
         every { userService.findSummariesByIds(listOf(USER_ID)) } returns
             mapOf(USER_ID to UserSummary(USER_ID, "홍길동", "student@gsm.hs.kr"))
 
@@ -40,10 +44,24 @@ class NotificationSettingServiceTest {
     }
 
     @Test
+    fun `Discord 채널 연결 여부를 연결 상태에서 읽는다`() {
+        every { settingRepository.findAllByIdUserId(USER_ID) } returns emptyList()
+        every { userConnectionService.isConnected(USER_ID, ConnectionProvider.DISCORD) } returns true
+        every { userService.findSummariesByIds(listOf(USER_ID)) } returns emptyMap()
+
+        assertTrue(
+            service
+                .get(USER_ID)
+                .channels.discord.connected,
+        )
+    }
+
+    @Test
     fun `저장된 설정을 그룹에 반영해 보여 준다`() {
         every { settingRepository.findAllByIdUserId(USER_ID) } returns
             listOf(NotificationSetting(NotificationSettingId(USER_ID, NotificationGroup.USAGE), false, true))
         every { userService.findSummariesByIds(listOf(USER_ID)) } returns emptyMap()
+        every { userConnectionService.isConnected(USER_ID, ConnectionProvider.DISCORD) } returns false
 
         val usage = service.get(USER_ID).items.single { it.group == "usage" }
 
