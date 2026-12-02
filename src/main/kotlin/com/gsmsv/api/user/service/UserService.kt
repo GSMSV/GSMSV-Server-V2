@@ -1,5 +1,8 @@
 package com.gsmsv.api.user.service
 
+import com.gsmsv.api.global.authorization.AdminActor
+import com.gsmsv.api.global.authorization.RequestActor
+import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.security.Role
 import com.gsmsv.api.user.domain.User
@@ -19,6 +22,15 @@ class UserService(
 
     @Transactional(readOnly = true)
     fun findById(id: String): User? = userRepository.findById(id).orElse(null)
+
+    @Transactional(readOnly = true)
+    fun findAuthorizationActorById(id: String): RequestActor? =
+        userRepository.findById(id).orElse(null)?.takeIf { it.status == UserStatus.ACTIVE && it.deletedAt == null }?.let { user ->
+            when (user.role) {
+                Role.USER -> UserActor(user.id)
+                Role.ADMIN -> AdminActor(user.id)
+            }
+        }
 
     @Transactional(readOnly = true)
     fun findByEmail(email: String): User? = userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull(email)

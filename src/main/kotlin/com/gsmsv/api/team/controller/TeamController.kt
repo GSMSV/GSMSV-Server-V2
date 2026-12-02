@@ -130,6 +130,7 @@ class TeamController(
                 Action.INVITE_MEMBER,
                 Action.REMOVE_MEMBER,
                 Action.GRANT_DEVOPS,
+                Action.REVOKE_DEVOPS,
                 Action.TRANSFER_LEADER,
                 Action.DISBAND_TEAM,
                 Action.LEAVE_TEAM,

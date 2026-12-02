@@ -32,6 +32,9 @@ class TeamService(
     @Transactional(readOnly = true)
     override fun findById(id: String): Team? = teamRepository.findById(id).orElse(null)
 
+    @Transactional
+    fun findByIdForUpdate(id: String): Team? = teamRepository.findByIdForUpdate(id)
+
     @Transactional(readOnly = true)
     override fun findRole(
         teamId: String,
@@ -64,6 +67,13 @@ class TeamService(
     /** 팀원 전원의 사용자 id. 알림처럼 팀 앞으로 온 일을 팀원에게 나눌 때 쓴다 */
     @Transactional(readOnly = true)
     fun findMemberUserIds(teamId: String): List<String> = teamMemberRepository.findAllByTeamId(teamId).map { it.userId }
+
+    @Transactional(readOnly = true)
+    fun findWebhookAlertRecipientUserIds(teamId: String): List<String> =
+        teamMemberRepository
+            .findAllByTeamId(teamId)
+            .filter { it.role == TeamRole.LEADER || it.role == TeamRole.DEVOPS }
+            .map { it.userId }
 
     /** 팀 id → 팀장 사용자 id. 팀장이 없는 팀은 결과에 없다 */
     @Transactional(readOnly = true)

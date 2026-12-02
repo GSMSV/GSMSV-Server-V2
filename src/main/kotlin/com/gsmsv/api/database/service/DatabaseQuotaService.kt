@@ -17,6 +17,9 @@ class DatabaseQuotaService(
     private val properties: DatabaseProperties,
 ) {
     @Transactional(readOnly = true)
+    fun teamDatabaseCount(teamId: String): Long = repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(Database.OwnerType.TEAM, teamId)
+
+    @Transactional(readOnly = true)
     fun personalUsage(userId: String): DatabaseQuotaUsage =
         DatabaseQuotaUsage(
             countUsed = repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(Database.OwnerType.USER, userId),
