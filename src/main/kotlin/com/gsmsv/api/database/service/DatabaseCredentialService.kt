@@ -109,7 +109,8 @@ class DatabaseCredentialService(
         checkNotNull(cipherProvider.ifAvailable) { "DB 비밀번호 암호화 키(gsmsv.database.encryption-key)가 설정되지 않았습니다." }
 
     private companion object {
-        // 정지된 DB도 계정은 남아 있으므로 바꿀 수 있다. 만드는 중·삭제 중·실패한 DB는 바꿀 계정이 확실하지 않다
-        val ROTATABLE = setOf(DatabaseStatus.ACTIVE, DatabaseStatus.SUSPENDED)
+        // 정지된 DB도 계정은 남아 있으므로 바꿀 수 있다. 만드는 중·삭제 중·실패한 DB는 바꿀 계정이 확실하지 않다.
+        // 복원은 데이터만 덮어쓰고 계정은 건드리지 않는다. 유출된 비밀번호는 복원 중에도 바로 바꿀 수 있어야 한다 (7.6·7.12)
+        val ROTATABLE = setOf(DatabaseStatus.ACTIVE, DatabaseStatus.SUSPENDED, DatabaseStatus.RESTORING)
     }
 }

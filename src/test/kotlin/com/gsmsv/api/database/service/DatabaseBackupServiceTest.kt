@@ -22,6 +22,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -95,9 +96,49 @@ class DatabaseBackupServiceTest {
         val database = activeDatabase("db-aaaaaaaaaaaa")
         every { backupRepository.saveAndFlush(any<DatabaseBackup>()) } throws IllegalStateException("저장 실패")
 
-        runCatching { service.createPreRestoreBackup(database) }
+        every { backupRepository.existsById(PRE_RESTORE_ID) } returns false
+        every { backupRepository.saveAndFlush(any<DatabaseBackup>()) } throws IllegalStateException("저장 실패")
+
+        runCatching { service.createPreRestoreBackup(database, PRE_RESTORE_ID) }
 
         assertTrue(storage.files.isEmpty())
+    }
+
+    @Test
+    fun `복원 직전 백업은 요청 때 정한 id로 남긴다`() {
+        val database = activeDatabase("db-aaaaaaaaaaaa")
+        every { backupRepository.existsById(PRE_RESTORE_ID) } returns false
+        val saved = slot<DatabaseBackup>()
+        every { backupRepository.saveAndFlush(capture(saved)) } answers { saved.captured }
+
+        service.createPreRestoreBackup(database, PRE_RESTORE_ID)
+
+        assertEquals(PRE_RESTORE_ID, saved.captured.id)
+        assertEquals(DatabaseBackupKind.PRE_RESTORE, saved.captured.kind)
+        assertEquals(database.id, saved.captured.databaseId)
+    }
+
+    @Test
+    fun `이전 시도가 복원 직전 백업을 남겼으면 다시 덤프하지 않는다`() {
+        val database = activeDatabase("db-aaaaaaaaaaaa")
+        every { backupRepository.existsById(PRE_RESTORE_ID) } returns true
+
+        service.createPreRestoreBackup(database, PRE_RESTORE_ID)
+
+        assertTrue(storage.files.isEmpty())
+        verify(exactly = 0) { backupRepository.saveAndFlush(any<DatabaseBackup>()) }
+    }
+
+    @Test
+    fun `복원은 백업 파일의 gzip을 풀어 그 DB에 덮어쓴다`() {
+        val buffer = ByteArrayOutputStream()
+        GZIPOutputStream(buffer).use { it.write("dump:db-aaaaaaaaaaaa".toByteArray()) }
+        storage.files["k.sql.gz"] = buffer.toByteArray()
+        val backup = DatabaseBackup("backup-aaaaaaaa", "db-aaaaaaaaaaaa", DatabaseBackupKind.DAILY, 1, "k.sql.gz", now, now)
+
+        service.restore(backup)
+
+        assertEquals("db-aaaaaaaaaaaa" to "dump:db-aaaaaaaaaaaa", dumper.restored)
     }
 
     @Test
@@ -150,9 +191,17 @@ class DatabaseBackupServiceTest {
             output.write("dump:$databaseId".toByteArray())
         }
 
+        var restored: Pair<String, String>? = null
+
         override fun restore(
             databaseId: String,
             input: InputStream,
-        ) = Unit
+        ) {
+            restored = databaseId to String(input.readBytes())
+        }
+    }
+
+    private companion object {
+        const val PRE_RESTORE_ID = "backup-pre12345"
     }
 }

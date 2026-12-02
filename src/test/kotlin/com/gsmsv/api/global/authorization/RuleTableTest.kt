@@ -16,7 +16,16 @@ class RuleTableTest {
             Action.TRANSFER_LEADER,
             Action.REVOKE_DEVOPS,
         )
-    private val adminOnlyActions = setOf(Action.APPROVE_TEAM, Action.APPROVE_DISBAND_TEAM, Action.VIEW_INFRA, Action.VIEW_AUDIT_LOG)
+    private val adminOnlyActions =
+        setOf(
+            Action.APPROVE_TEAM,
+            Action.APPROVE_DISBAND_TEAM,
+            Action.ADMIN_TEAM_READ,
+            Action.ADMIN_TEAM_APPROVE,
+            Action.ADMIN_TEAM_REJECT,
+            Action.VIEW_INFRA,
+            Action.VIEW_AUDIT_LOG,
+        )
 
     @Test
     fun `팀원은 조회·접속 정보 보기·연장·백업 내려받기·탈퇴만 할 수 있다`() {

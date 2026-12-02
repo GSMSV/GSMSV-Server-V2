@@ -15,6 +15,72 @@ class TeamLoader(
     private val policy: AuthorizationPolicy,
     private val auditLogger: AuthorizationAuditLogger,
 ) {
+    /** 한 PUT에서 요청 role에 따라 다른 규칙표 동작을 적용한다. 대상은 권한 통과 뒤에 조회한다. */
+    fun <T : TeamResource, M> loadForRoleChange(
+        actor: Actor,
+        teamId: String,
+        declaredAction: Action,
+        effectiveAction: Action,
+        reader: TeamReader<T>,
+        targetMemberId: String,
+        resolveActorMemberId: (String, String) -> String?,
+        resolveTarget: (String, String) -> M?,
+        targetUserId: (M) -> String,
+    ): Pair<T, M> {
+        DeclaredPermission.verify(declaredAction)
+        require(effectiveAction == Action.GRANT_DEVOPS || effectiveAction == Action.REVOKE_DEVOPS) {
+            "팀원 역할 변경에는 DevOps 부여 또는 회수 동작만 쓸 수 있습니다."
+        }
+        IdParser.requireTeamId(teamId)
+        IdParser.requireTeamMemberId(targetMemberId)
+
+        val team = reader.findById(teamId)
+        if (team == null) {
+            auditLogger.record(actor, effectiveAction, teamId, Decision.NotFound)
+            throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+        }
+        val leaderDecision = policy.decide(actor, Owner.Team(team.id), Action.GRANT_DEVOPS)
+        if (!leaderDecision.isAllowed && effectiveAction == Action.GRANT_DEVOPS) {
+            auditLogger.record(actor, effectiveAction, team.id, leaderDecision)
+            leaderDecision.throwIfDenied()
+        }
+        if (!leaderDecision.isAllowed) {
+            val actorUserId = (actor as? RequestActor)?.userId
+            val selfDecision =
+                if (actorUserId == null) {
+                    Decision.NotFound
+                } else {
+                    policy.decide(actor, Owner.Team(team.id), Action.REVOKE_DEVOPS, actorUserId)
+                }
+            if (!selfDecision.isAllowed) {
+                auditLogger.record(actor, effectiveAction, team.id, selfDecision)
+                selfDecision.throwIfDenied()
+            }
+            val actorMemberId = resolveActorMemberId(team.id, actorUserId ?: "")
+            if (actorMemberId == null) {
+                auditLogger.record(actor, effectiveAction, team.id, Decision.NotFound)
+                throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+            }
+            if (actorMemberId != targetMemberId) {
+                val actorRole = (leaderDecision as? Decision.Forbidden)?.actorRole
+                val decision = Decision.Forbidden(Action.REVOKE_DEVOPS.grant, actorRole)
+                auditLogger.record(actor, effectiveAction, team.id, decision)
+                decision.throwIfDenied()
+            }
+        }
+        val target = resolveTarget(team.id, targetMemberId)
+        if (target == null) {
+            auditLogger.record(actor, effectiveAction, team.id, Decision.NotFound)
+            throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+        }
+        val targetId = targetUserId(target)
+        IdParser.requireUserId(targetId)
+        val decision = policy.decide(actor, Owner.Team(team.id), effectiveAction, targetId)
+        auditLogger.record(actor, effectiveAction, team.id, decision)
+        decision.throwIfDenied()
+        return team to target
+    }
+
     /**
      * @param targetUserId 동작의 대상 팀원. [Grant.LEADER_OR_SELF_DEVOPS] 동작(DevOps 역할 회수)에서는 반드시 넘긴다
      * @throws BusinessException id 형식 오류는 400, 팀이 없거나 팀원이 아니면 404, 역할이 모자라거나 승인되지 않은 팀이면 403

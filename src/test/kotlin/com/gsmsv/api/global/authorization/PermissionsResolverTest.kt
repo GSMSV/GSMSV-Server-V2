@@ -39,9 +39,10 @@ class PermissionsResolverTest {
     @Test
     fun `로더와 같은 규칙표로 판단한다`() {
         for (role in TeamRole.entries) {
-            val permissions = resolver(role).resolve(UserActor(ME), teamVm, Action.entries)
+            val permissions = resolver(role).resolve(UserActor(ME), FakeTeam(TEAM), Action.entries)
             for (action in Action.entries) {
-                assertEquals(RuleTable.allows(role, action), permissions[action.permissionKey], "$role $action")
+                val expected = RuleTable.allows(role, action, targetsSelf = action == Action.REVOKE_DEVOPS)
+                assertEquals(expected, permissions[action.permissionKey], "$role $action")
             }
         }
     }
@@ -82,5 +83,12 @@ class PermissionsResolverTest {
         val permissions = resolver(TeamRole.LEADER).resolve(UserActor(OTHER_USER), FakeTeam(TEAM), listOf(Action.VIEW, Action.LEAVE_TEAM))
 
         assertEquals(mapOf("view" to false, "leave_team" to false), permissions)
+    }
+
+    @Test
+    fun `DevOps는 팀 권한 응답에서 본인 역할 회수만 허용한다`() {
+        val permissions = resolver(TeamRole.DEVOPS).resolve(UserActor(ME), FakeTeam(TEAM), listOf(Action.REVOKE_DEVOPS))
+
+        assertEquals(mapOf("revoke_devops" to true), permissions)
     }
 }

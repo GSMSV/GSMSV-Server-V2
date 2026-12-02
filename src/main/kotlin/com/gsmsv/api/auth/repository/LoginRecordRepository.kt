@@ -32,11 +32,25 @@ class LoginRecordRepository(
         now: Instant,
         expiresAt: Instant,
     ) {
+        saveState(stateHash, redirect, codeVerifier, null, null, now, expiresAt)
+    }
+
+    fun saveState(
+        stateHash: String,
+        redirect: String,
+        codeVerifier: String,
+        userId: String?,
+        connectionProvider: String?,
+        now: Instant,
+        expiresAt: Instant,
+    ) {
         jdbcTemplate.update(
-            "INSERT INTO auth_login_states (state_hash, redirect, code_verifier, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO auth_login_states (state_hash, redirect, code_verifier, user_id, connection_provider, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             stateHash,
             redirect,
             codeVerifier,
+            userId,
+            connectionProvider,
             utc(expiresAt),
             utc(now),
         )
@@ -49,8 +63,15 @@ class LoginRecordRepository(
     ): LoginState? =
         jdbcTemplate
             .query(
-                "DELETE FROM auth_login_states WHERE state_hash = ? AND expires_at > ? RETURNING redirect, code_verifier",
-                { rs, _ -> LoginState(rs.getString("redirect"), rs.getString("code_verifier")) },
+                "DELETE FROM auth_login_states WHERE state_hash = ? AND expires_at > ? RETURNING redirect, code_verifier, user_id, connection_provider",
+                { rs, _ ->
+                    LoginState(
+                        rs.getString("redirect"),
+                        rs.getString("code_verifier"),
+                        rs.getString("user_id"),
+                        rs.getString("connection_provider"),
+                    )
+                },
                 stateHash,
                 utc(now),
             ).firstOrNull()

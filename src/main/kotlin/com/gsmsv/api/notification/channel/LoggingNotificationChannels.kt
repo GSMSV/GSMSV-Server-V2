@@ -1,5 +1,7 @@
 package com.gsmsv.api.notification.channel
 
+import com.gsmsv.api.user.domain.ConnectionProvider
+import com.gsmsv.api.user.service.UserConnectionService
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Component
 
@@ -16,10 +18,13 @@ class LoggingEmailChannel : NotificationChannel {
 }
 
 @Component
-class LoggingDiscordChannel : NotificationChannel {
+class LoggingDiscordChannel(
+    private val userConnectionService: UserConnectionService,
+) : NotificationChannel {
     override val type = ChannelType.DISCORD
 
     override fun send(delivery: NotificationDelivery) {
+        if (!userConnectionService.isConnected(delivery.userId, ConnectionProvider.DISCORD)) return
         log.info { "Discord 알림 발송(로그만): userId=${delivery.userId}, category=${delivery.category.key}" }
     }
 }
