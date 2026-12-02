@@ -97,6 +97,18 @@ class OperationServiceTest {
     }
 
     @Test
+    fun `로컬 작업을 시작하면 running이 되고 끝난 시각은 없다`() {
+        val operation = Operation(OPERATION_ID, OperationType.DATABASE_CREATE, "grn:$TEAM:db-k3m9x2p7q4ta", Owner.Team(TEAM), ME, now)
+        every { repository.findById(OPERATION_ID) } returns Optional.of(operation)
+
+        service.startLocal(OPERATION_ID)
+
+        assertEquals(OperationStatus.RUNNING, operation.status)
+        assertEquals(OperationStage.RUNNING, operation.stage)
+        assertEquals(null, operation.finishedAt)
+    }
+
+    @Test
     fun `Infra 작업이 붙은 operation은 작업 없이 끝낼 수 없다`() {
         stored()
 

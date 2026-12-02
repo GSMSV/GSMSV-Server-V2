@@ -43,6 +43,7 @@ enum class ErrorCode(
     // 같은 code는 상태도 하나다. 네트워크 명세(network.yaml)는 개수 한도 초과를 422, 앱 명세(app.yaml)는 409로 정했다
     QUOTA_EXCEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "개수 한도를 초과했습니다."),
     APP_QUOTA_EXCEEDED(HttpStatus.CONFLICT, "앱 개수 한도를 초과했습니다."),
+    WRITE_LOCKED_OWNER(HttpStatus.UNPROCESSABLE_CONTENT, "용량을 넘어 쓰기가 막힌 상태라 새 DB를 만들 수 없습니다."),
     IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT, "같은 Idempotency-Key로 다른 요청을 보냈습니다."),
 
     // VM 생성의 422 오류 (Contracts-V2 openapi/vm.yaml VmCreateUnprocessable)

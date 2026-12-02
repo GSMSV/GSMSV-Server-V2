@@ -80,6 +80,14 @@ class OperationService(
         report(operation, status, OperationStage.RUNNING, 0, error)
     }
 
+    /** 이 서버가 직접 하는 작업을 시작한다. 이미 시작했거나 끝난 작업이면 아무 일도 하지 않는다 */
+    @Transactional
+    fun startLocal(operationId: String) {
+        val operation = find(operationId)
+        check(operation.jobId == null) { "Infra 작업이 붙은 operation입니다." }
+        report(operation, OperationStatus.RUNNING, OperationStage.RUNNING, 0, null)
+    }
+
     @Transactional(readOnly = true)
     fun pendingLocal(type: OperationType): List<Operation> = operationRepository.findAllByTypeAndFinishedAtIsNullAndJobIdIsNull(type)
 
