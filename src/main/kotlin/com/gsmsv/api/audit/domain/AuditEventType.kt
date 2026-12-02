@@ -27,6 +27,10 @@ enum class AuditEventType {
     /** VM 사양 변경을 맡겼다 */
     VM_RESIZE,
     VM_DELETE,
+
+    /** 관리자가 팀 신청을 승인하거나 거절했다 */
+    TEAM_APPROVED,
+    TEAM_REJECTED,
     TEAM_DEVOPS_GRANTED,
     TEAM_DEVOPS_REVOKED,
     TEAM_LEADER_TRANSFERRED,

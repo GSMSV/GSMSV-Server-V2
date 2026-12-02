@@ -32,6 +32,9 @@ class TeamService(
     @Transactional(readOnly = true)
     override fun findById(id: String): Team? = teamRepository.findById(id).orElse(null)
 
+    @Transactional
+    fun findByIdForUpdate(id: String): Team? = teamRepository.findByIdForUpdate(id)
+
     @Transactional(readOnly = true)
     override fun findRole(
         teamId: String,

@@ -17,6 +17,25 @@ interface TeamRepository : JpaRepository<Team, String> {
     ): Team?
 
     @Query(
+        value =
+            """
+            select t.* from teams t
+            where (:status is null or t.status = :status)
+              and (:cursorCreatedAt is null
+                or t.created_at < :cursorCreatedAt
+                or (t.created_at = :cursorCreatedAt and t.id < :cursorId))
+            order by t.created_at desc, t.id desc
+            """,
+        nativeQuery = true,
+    )
+    fun findAdminPage(
+        @Param("status") status: String?,
+        @Param("cursorCreatedAt") cursorCreatedAt: Instant?,
+        @Param("cursorId") cursorId: String?,
+        pageable: Pageable,
+    ): List<Team>
+
+    @Query(
         """
         select team from Team team
         where team.id in :teamIds
