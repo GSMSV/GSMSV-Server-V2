@@ -1,6 +1,7 @@
 package com.gsmsv.api.app.service
 
 import com.gsmsv.api.app.domain.App
+import com.gsmsv.api.app.domain.AppCell
 import com.gsmsv.api.app.domain.AppEnvironment
 import com.gsmsv.api.app.domain.AppServiceType
 import com.gsmsv.api.app.dto.EnvironmentCellResponse
@@ -51,7 +52,13 @@ class AppEnvironmentQueryService(
             cellRepository
                 .findAllByEnvironmentId(environment.id)
                 .sortedBy { it.service.createdAt }
-                .map { EnvironmentCellResponse(it.service.id, DEFAULT_CELL_MEMORY_MB, it.service.type == AppServiceType.WORKER) }
+                .map {
+                    EnvironmentCellResponse(
+                        it.service.id,
+                        AppCell.DEFAULT_MEMORY_MIB.toInt(),
+                        it.service.type == AppServiceType.WORKER,
+                    )
+                }
         val permissions = permissionsResolver.resolve(actor, app, ENVIRONMENT_ACTIONS).toMutableMap()
         if (!environment.canDelete) permissions[Action.DELETE.permissionKey] = false
         return EnvironmentDetailResponse.from(environment, cells, permissions)
@@ -59,8 +66,5 @@ class AppEnvironmentQueryService(
 
     private companion object {
         val ENVIRONMENT_ACTIONS = listOf(Action.VIEW, Action.UPDATE, Action.DELETE)
-
-        // 칸 메모리는 아직 칸마다 다른 값을 저장하지 않는다. 새 칸은 모두 512 MiB다 (app-service.yaml "칸(서비스 × 환경)")
-        const val DEFAULT_CELL_MEMORY_MB = 512
     }
 }

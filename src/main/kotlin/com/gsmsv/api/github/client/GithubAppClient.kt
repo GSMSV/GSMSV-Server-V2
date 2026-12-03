@@ -37,6 +37,12 @@ interface GithubAppClient {
         cursor: String?,
         limit: Int,
     ): GithubPage<GithubBranchInfo>
+
+    /** 설치로 그 저장소를 볼 수 있는지 설치 액세스 토큰으로 다시 확인한다. 볼 수 없으면(404) RESOURCE_NOT_FOUND다 */
+    fun verifyRepository(
+        installationId: String,
+        repo: String,
+    ): GithubRepositoryInfo
 }
 
 /** 사용자 코드 교환으로 얻은 신원. [accessToken]은 같은 요청 안에서만 쓰고 저장하지 않는다 */

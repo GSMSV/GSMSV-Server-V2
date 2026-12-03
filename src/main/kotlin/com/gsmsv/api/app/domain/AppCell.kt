@@ -63,6 +63,9 @@ class AppCell(
     }
 
     companion object {
+        // 칸은 아직 칸마다 다른 메모리를 저장하지 않는다. 새 칸은 모두 이 값이다 (app-service.yaml "칸(서비스 × 환경)")
+        const val DEFAULT_MEMORY_MIB = 512L
+
         private val SUBDOMAIN_PATTERN = Regex("^[a-z](?!.*--)[a-z0-9-]{1,61}[a-z0-9]$")
 
         fun of(

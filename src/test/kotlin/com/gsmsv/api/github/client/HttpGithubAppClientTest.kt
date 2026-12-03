@@ -200,7 +200,9 @@ class HttpGithubAppClientTest {
             .andRespond(withSuccess("""{"token":"inst-token","expires_at":"2026-01-01T01:00:00Z"}""", MediaType.APPLICATION_JSON))
         apiServer
             .expect(requestTo("http://api.test/repos/example/repo"))
-            .andRespond(withSuccess("""{"default_branch":"main"}""", MediaType.APPLICATION_JSON))
+            .andRespond(
+                withSuccess("""{"full_name":"example/repo","private":false,"default_branch":"main"}""", MediaType.APPLICATION_JSON),
+            )
         apiServer
             .expect(requestTo("http://api.test/repos/example/repo/branches?per_page=20&page=1"))
             .andRespond(withSuccess("""[{"name":"main"},{"name":"dev"}]""", MediaType.APPLICATION_JSON))
@@ -209,6 +211,38 @@ class HttpGithubAppClientTest {
 
         assertEquals(listOf("main" to true, "dev" to false), page.items.map { it.name to it.default })
         assertNull(page.nextCursor)
+    }
+
+    @Test
+    fun `저장소 재확인은 설치 토큰으로 조회한 저장소 정보를 돌려준다`() {
+        apiServer
+            .expect(requestTo("http://api.test/app/installations/999/access_tokens"))
+            .andRespond(withSuccess("""{"token":"inst-token","expires_at":"2026-01-01T01:00:00Z"}""", MediaType.APPLICATION_JSON))
+        apiServer
+            .expect(requestTo("http://api.test/repos/example/repo"))
+            .andExpect(header("Authorization", "Bearer inst-token"))
+            .andRespond(
+                withSuccess("""{"full_name":"example/repo","private":true,"default_branch":"main"}""", MediaType.APPLICATION_JSON),
+            )
+
+        val repository = client.verifyRepository("999", "example/repo")
+
+        assertEquals("example/repo", repository.fullName)
+        assertEquals(true, repository.private)
+        assertEquals("main", repository.defaultBranch)
+    }
+
+    @Test
+    fun `연결로 볼 수 없는 저장소 재확인(404)은 RESOURCE_NOT_FOUND다`() {
+        apiServer
+            .expect(requestTo("http://api.test/app/installations/999/access_tokens"))
+            .andRespond(withSuccess("""{"token":"inst-token","expires_at":"2026-01-01T01:00:00Z"}""", MediaType.APPLICATION_JSON))
+        apiServer.expect(requestTo("http://api.test/repos/example/repo")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        assertEquals(
+            ErrorCode.RESOURCE_NOT_FOUND,
+            assertFailsWith<BusinessException> { client.verifyRepository("999", "example/repo") }.errorCode,
+        )
     }
 
     private fun encodePage(page: Int): String = Base64.getUrlEncoder().withoutPadding().encodeToString(page.toString().toByteArray())

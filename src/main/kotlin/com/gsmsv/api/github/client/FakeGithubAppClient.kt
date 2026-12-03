@@ -108,6 +108,15 @@ class FakeGithubAppClient : GithubAppClient {
         return paginate(branches[branchKey(installationId, repo)].orEmpty(), cursor, limit)
     }
 
+    override fun verifyRepository(
+        installationId: String,
+        repo: String,
+    ): GithubRepositoryInfo {
+        checkFailure()
+        return repositories[installationId].orEmpty().find { it.fullName == repo }
+            ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+    }
+
     private fun checkFailure() {
         failure.get()?.let { throw it }
     }

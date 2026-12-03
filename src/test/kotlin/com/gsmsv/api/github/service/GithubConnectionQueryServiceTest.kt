@@ -20,6 +20,7 @@ import io.mockk.mockk
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.time.Instant
+import java.util.Optional
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
@@ -55,6 +56,40 @@ class GithubConnectionQueryServiceTest {
         assertEquals("example/repo", page.items.single().fullName)
         assertEquals(true, page.items.single().isPrivate)
         assertEquals("next", page.nextCursor)
+    }
+
+    @Test
+    fun `서비스 생성용 재확인은 설치 id로 저장소를 다시 확인한다`() {
+        val connection = connected("ghc-eeeeeeeeeeee", Instant.now())
+        every { repository.findById(connection.id) } returns Optional.of(connection)
+        every { githubAppClient.verifyRepository("123456", "example/repo") } returns GithubRepositoryInfo("example/repo", false, "main")
+
+        val info = query.verifyForService(connection.id, Owner.User(userId), "example/repo")
+
+        assertEquals("example/repo", info.fullName)
+    }
+
+    @Test
+    fun `서비스 생성용 재확인은 연결이 없거나 소유자가 다르면 404다`() {
+        every { repository.findById("ghc-ffffffffffff") } returns Optional.empty()
+        val notFound = assertThrows<BusinessException> { query.verifyForService("ghc-ffffffffffff", Owner.User(userId), "example/repo") }
+        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, notFound.errorCode)
+
+        val connection = connected("ghc-gggggggggggg", Instant.now())
+        every { repository.findById(connection.id) } returns Optional.of(connection)
+        val otherOwner =
+            assertThrows<BusinessException> { query.verifyForService(connection.id, Owner.User("user-z9z9z9z9z9z9"), "example/repo") }
+        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, otherOwner.errorCode)
+    }
+
+    @Test
+    fun `서비스 생성용 재확인은 connected가 아니면 409다`() {
+        val connecting = GithubConnection.start(IdGenerator.githubConnectionId(), Owner.User(userId), userId)
+        every { repository.findById(connecting.id) } returns Optional.of(connecting)
+
+        val e = assertThrows<BusinessException> { query.verifyForService(connecting.id, Owner.User(userId), "example/repo") }
+
+        assertEquals(ErrorCode.CONFLICT, e.errorCode)
     }
 
     @Test
