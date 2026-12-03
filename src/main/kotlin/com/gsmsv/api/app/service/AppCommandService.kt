@@ -73,7 +73,10 @@ class AppCommandService(
     ): OperationAcceptedResponse<CreateAppResponse> {
         val app = resourceLoader.load(actor, grn, Action.DELETE, lockingReader)
         ConfirmationHeaders.requireName(confirmName, app.name)
-        if (app.status == "deleting") throw BusinessException(ErrorCode.CONFLICT)
+        // 지난 삭제가 실패로 끝나 deleting에 남은 앱만 다시 지운다. 행을 잠그고 읽었으므로 동시 요청은 여기서 409가 된다 (#231)
+        if (app.status == "deleting" && operationService.hasUnfinished(app, setOf(OperationType.APP_DELETE))) {
+            throw BusinessException(ErrorCode.CONFLICT)
+        }
         app.beginDeletion()
         val saved = appRepository.saveAndFlush(app)
         val operation = operationService.register(OperationType.APP_DELETE, saved, createdBy)

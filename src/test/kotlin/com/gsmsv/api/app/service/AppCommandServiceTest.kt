@@ -155,10 +155,11 @@ class AppCommandServiceTest {
     }
 
     @Test
-    fun `삭제 중인 앱은 다시 수정하거나 삭제하지 않는다`() {
+    fun `삭제 작업이 진행 중인 앱은 다시 수정하거나 삭제하지 않는다`() {
         val app = App("app-5r8t2y6w3kqm", "이름", Owner.User(USER_ID), USER_ID, Instant.parse("2027-01-01T00:00:00Z"))
         app.beginDeletion()
         every { repository.findForUpdate(app.id) } returns app
+        every { operations.hasUnfinished(app, setOf(OperationType.APP_DELETE)) } returns true
 
         val renameError = assertThrows<BusinessException> { service.rename(UserActor(USER_ID), "grn:$USER_ID:${app.id}", "새 이름") }
         assertEquals(ErrorCode.CONFLICT, renameError.errorCode)
@@ -174,6 +175,21 @@ class AppCommandServiceTest {
             }.errorCode,
         )
         verify(exactly = 0) { operations.register(any(), any<App>(), any()) }
+    }
+
+    @Test
+    fun `지난 삭제가 실패해 삭제 중에 남은 앱은 다시 삭제 작업을 등록한다`() {
+        val app = App("app-5r8t2y6w3kqm", "이름", Owner.User(USER_ID), USER_ID, Instant.parse("2027-01-01T00:00:00Z"))
+        app.beginDeletion()
+        every { repository.findForUpdate(app.id) } returns app
+        every { operations.hasUnfinished(app, setOf(OperationType.APP_DELETE)) } returns false
+        every { operations.register(OperationType.APP_DELETE, app, USER_ID) } returns
+            Operation("op-7w8k9q0p1a2s", OperationType.APP_DELETE, "grn:$USER_ID:${app.id}", app.owner, USER_ID, Instant.now())
+
+        service.beginDeletion(UserActor(USER_ID), "grn:$USER_ID:${app.id}", USER_ID, app.name)
+
+        assertEquals("deleting", app.status)
+        verify { operations.register(OperationType.APP_DELETE, app, USER_ID) }
     }
 
     @Test
