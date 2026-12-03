@@ -17,8 +17,10 @@ class DatabaseQuotaService(
     private val usageReader: DatabaseUsageReader,
     private val properties: DatabaseProperties,
 ) {
+    // 발급에 실패한 DB는 공유 DB 서버의 계정을 지웠으므로 교체할 비밀번호가 없어 세지 않는다
     @Transactional(readOnly = true)
-    fun teamDatabaseCount(teamId: String): Long = repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(Database.OwnerType.TEAM, teamId)
+    fun teamDatabaseCount(teamId: String): Long =
+        repository.countByOwnerTypeAndOwnerIdAndStatusNotAndDeletedAtIsNull(Database.OwnerType.TEAM, teamId, DatabaseStatus.FAILED)
 
     @Transactional(readOnly = true)
     fun personalUsage(userId: String): DatabaseQuotaUsage =
