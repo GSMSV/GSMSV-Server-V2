@@ -76,8 +76,8 @@ class App(
         this.name = normalizeName(name)
     }
 
+    /** 지난 삭제 작업이 실패해 `deleting`에 남은 앱도 다시 시작할 수 있다. 삭제 작업이 아직 끝나지 않았는지는 service가 본다 (#231) */
     fun beginDeletion() {
-        check(status != "deleting") { "이미 삭제 중인 앱입니다." }
         status = "deleting"
     }
 
