@@ -5,4 +5,10 @@ enum class AppServiceType(
 ) {
     WEB("web"),
     WORKER("worker"),
+    ;
+
+    companion object {
+        /** API 이름으로 찾는다. 없는 이름이면 null */
+        fun fromValue(value: String): AppServiceType? = entries.find { it.value == value }
+    }
 }

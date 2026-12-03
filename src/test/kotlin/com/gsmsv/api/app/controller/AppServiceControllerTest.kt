@@ -4,11 +4,13 @@ import com.gsmsv.api.app.domain.App
 import com.gsmsv.api.app.domain.AppService
 import com.gsmsv.api.app.domain.AppServiceSource
 import com.gsmsv.api.app.domain.AppServiceType
+import com.gsmsv.api.app.dto.ServiceCreatedResponse
 import com.gsmsv.api.app.dto.ServiceDetailResponse
 import com.gsmsv.api.app.dto.ServiceSourceResponse
 import com.gsmsv.api.app.dto.ServiceSummaryResponse
 import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.app.repository.AppServiceResourceReader
+import com.gsmsv.api.app.service.AppServiceCommandService
 import com.gsmsv.api.app.service.AppServiceQueryService
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.LoadedSubResource
@@ -26,8 +28,10 @@ import com.ninjasquad.springmockk.MockkBean
 import io.mockk.every
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
 import java.time.Instant
 
 @ApiWebMvcTest(AppServiceController::class)
@@ -49,6 +53,9 @@ class AppServiceControllerTest(
 
     @MockkBean
     private lateinit var queryService: AppServiceQueryService
+
+    @MockkBean
+    private lateinit var commandService: AppServiceCommandService
 
     @Test
     fun `서비스 목록은 로더를 통과한 앱으로 조회하고 snake_case로 돌려준다`() {
@@ -167,6 +174,45 @@ class AppServiceControllerTest(
     @Test
     fun `상세도 토큰이 없으면 401이다`() {
         mockMvc.get("/api/v2/apps/$GRN/services/$SERVICE_ID").andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `서비스 생성은 201과 id·name·type을 돌려준다`() {
+        every { commandService.create(UserActor(ME), GRN, any()) } returns ServiceCreatedResponse(SERVICE_ID, "backend", "web")
+
+        mockMvc
+            .post("/api/v2/apps/$GRN/services") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"name":"backend","type":"web","source":{"type":"archive"}}"""
+            }.andExpect {
+                status { isCreated() }
+                jsonPath("$.id") { value(SERVICE_ID) }
+                jsonPath("$.name") { value("backend") }
+                jsonPath("$.type") { value("web") }
+            }
+    }
+
+    @Test
+    fun `생성 요청 형식이 틀리면 400 VALIDATION_FAILED다`() {
+        mockMvc
+            .post("/api/v2/apps/$GRN/services") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"name":"","type":"web","source":{"type":"archive"}}"""
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("VALIDATION_FAILED") }
+            }
+    }
+
+    @Test
+    fun `생성도 토큰이 없으면 401이다`() {
+        mockMvc
+            .post("/api/v2/apps/$GRN/services") {
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"name":"backend","type":"web","source":{"type":"archive"}}"""
+            }.andExpect { status { isUnauthorized() } }
     }
 
     private fun app() = App(APP_ID, "앱", Owner.User(ME), ME, Instant.parse("2027-01-01T00:00:00Z"))

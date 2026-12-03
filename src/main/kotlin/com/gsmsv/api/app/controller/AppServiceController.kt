@@ -1,24 +1,32 @@
 package com.gsmsv.api.app.controller
 
+import com.gsmsv.api.app.dto.CreateServiceRequest
+import com.gsmsv.api.app.dto.ServiceCreatedResponse
 import com.gsmsv.api.app.dto.ServiceDetailResponse
 import com.gsmsv.api.app.dto.ServiceSummaryResponse
 import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.app.repository.AppServiceResourceReader
+import com.gsmsv.api.app.service.AppServiceCommandService
 import com.gsmsv.api.app.service.AppServiceQueryService
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.RequirePermission
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.SubResourceLoader
 import com.gsmsv.api.global.grn.Grn
+import com.gsmsv.api.global.idempotency.Idempotent
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.CurrentUser
 import jakarta.validation.Valid
+import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.ModelAttribute
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
@@ -29,6 +37,7 @@ class AppServiceController(
     private val appReader: AppResourceReader,
     private val serviceReader: AppServiceResourceReader,
     private val queryService: AppServiceQueryService,
+    private val commandService: AppServiceCommandService,
 ) {
     /** 8.40 서비스 목록. 개인 본인·팀 팀원 전원이 본다 */
     @RequirePermission(Action.VIEW)
@@ -54,4 +63,15 @@ class AppServiceController(
         val loaded = subResourceLoader.load(actor, grn.value, serviceId, Action.VIEW, appReader, serviceReader)
         return queryService.get(actor, loaded.parent, loaded.child)
     }
+
+    /** 8.8 서비스 만들기. 개인 본인, 팀 팀장·DevOps */
+    @RequirePermission(Action.CREATE)
+    @Idempotent
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    fun create(
+        @CurrentUser user: AuthenticatedUser,
+        @PathVariable("app_grn") grn: Grn,
+        @Valid @RequestBody request: CreateServiceRequest,
+    ): ServiceCreatedResponse = commandService.create(user.toActor(), grn.value, request)
 }

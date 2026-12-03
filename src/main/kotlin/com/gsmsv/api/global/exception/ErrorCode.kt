@@ -21,6 +21,7 @@ enum class ErrorCode(
     OAUTH_EXCHANGE_FAILED(HttpStatus.BAD_REQUEST, "DataGSM 인증을 확인하지 못했습니다."),
     GITHUB_WEBHOOK_SIGNATURE_INVALID(HttpStatus.UNAUTHORIZED, "GitHub webhook 서명을 확인하지 못했습니다."),
     GITHUB_WEBHOOK_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "GitHub webhook 설정을 사용할 수 없습니다."),
+    REGISTRY_AUTH_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "비공개 레지스트리 인증 정보 저장을 사용할 수 없습니다."),
     ALREADY_LINKED(HttpStatus.CONFLICT, "이미 다른 계정에 연결된 외부 계정입니다."),
     CONNECTION_EXISTS(HttpStatus.CONFLICT, "이미 연결된 계정입니다."),
     CONFIRMATION_MISMATCH(HttpStatus.BAD_REQUEST, "확인 값이 대상과 다릅니다."),
