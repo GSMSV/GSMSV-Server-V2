@@ -1,4 +1,4 @@
-package com.gsmsv.api.app.service
+﻿package com.gsmsv.api.app.service
 
 import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.global.authorization.Action
@@ -41,7 +41,7 @@ class AppDeletionPoller(
                 for (operation in operationService.pendingLocal(OperationType.APP_DELETE)) {
                     try {
                         itemTransaction.executeWithoutResult {
-                            val app = loader.load(SystemActor, operation.targetGrn, Action.DELETE, reader)
+                            val app = loader.load(SystemActor, requireNotNull(operation.targetGrn), Action.DELETE, reader)
                             appCommandService.finishDeletion(app)
                             operationService.completeLocal(operation.id)
                         }

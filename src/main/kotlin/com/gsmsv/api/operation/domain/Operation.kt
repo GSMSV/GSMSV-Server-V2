@@ -26,12 +26,14 @@ class Operation(
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false, length = 24)
     val type: OperationType,
-    @Column(name = "target_grn", nullable = false, updatable = false, length = 80)
-    val targetGrn: String,
+    @Column(name = "target_grn", updatable = false, length = 80)
+    val targetGrn: String?,
     targetOwner: Owner,
     @Column(name = "created_by", nullable = false, updatable = false, length = 17)
     val createdBy: String,
     initialCreatedAt: Instant,
+    @Column(name = "target_id", updatable = false, length = 17)
+    val targetId: String? = null,
 ) : OperationRecord {
     @Enumerated(EnumType.STRING)
     @Column(name = "owner_type", nullable = false, updatable = false, length = 8)
@@ -107,6 +109,9 @@ class Operation(
         this.jobId = jobId
         updatedAt = at
     }
+
+    override val adminOnly: Boolean
+        get() = type == OperationType.TEAM_DISSOLVE
 
     /**
      * 상태를 바꾼다. 이미 끝났거나 바뀐 값이 없으면 아무 일도 하지 않고 false를 돌려준다.

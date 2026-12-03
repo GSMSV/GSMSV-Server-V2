@@ -29,9 +29,10 @@ class OperationLoader(
         DeclaredPermission.verify(action)
         IdParser.requireOperationId(operationId)
         val operation = reader.findById(operationId) ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
-        val decision = policy.decide(actor, operation.targetOwner, action)
+        val effectiveAction = if (operation.adminOnly) Action.APPROVE_DISBAND_TEAM else action
+        val decision = policy.decide(actor, operation.targetOwner, effectiveAction)
         if (decision == Decision.AllowAsAdmin) {
-            auditLogger.record(actor, action, operationId, decision)
+            auditLogger.record(actor, effectiveAction, operationId, decision)
         }
         decision.throwIfDenied()
         return operation

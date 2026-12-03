@@ -11,6 +11,11 @@ import java.time.Instant
 
 interface TeamRepository : JpaRepository<Team, String> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select team from Team team where team.id = :teamId")
+    fun findForUpdate(
+        @Param("teamId") teamId: String,
+    ): Team?
+
     @Query("select team from Team team where team.id = :id")
     fun findByIdForUpdate(
         @Param("id") id: String,
