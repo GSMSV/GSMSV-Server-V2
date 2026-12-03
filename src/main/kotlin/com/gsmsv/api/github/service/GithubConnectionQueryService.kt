@@ -1,6 +1,7 @@
 package com.gsmsv.api.github.service
 
 import com.gsmsv.api.github.client.GithubAppClient
+import com.gsmsv.api.github.client.GithubRepositoryInfo
 import com.gsmsv.api.github.domain.GithubConnection
 import com.gsmsv.api.github.domain.GithubConnectionStatus
 import com.gsmsv.api.github.domain.toConnectionOwnerType
@@ -11,6 +12,7 @@ import com.gsmsv.api.github.repository.GithubConnectionRepository
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.grn.IdParser
 import com.gsmsv.api.global.response.Cursor
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.CursorPageRequest
@@ -61,6 +63,22 @@ class GithubConnectionQueryService(
     ): CursorPage<GithubBranchResponse> {
         val result = githubAppClient.listBranches(requireConnectedInstallation(connection), repo, page.cursor, page.limit)
         return CursorPage(result.items.map(GithubBranchResponse::from), result.nextCursor)
+    }
+
+    /**
+     * 다른 도메인(서비스 생성 등)이 GitHub 소스를 다시 확인할 때 쓴다 (app-service.yaml).
+     * 이 앱 소유자의 것이 아닌 연결, 그 연결로 볼 수 없는 저장소는 모두 404(있는지 드러내지 않는다), connected가 아니면 409 CONFLICT다.
+     */
+    @Transactional(readOnly = true)
+    fun verifyForService(
+        connectionId: String,
+        owner: Owner,
+        repo: String,
+    ): GithubRepositoryInfo {
+        IdParser.requireGithubConnectionId(connectionId)
+        val connection = repository.findById(connectionId).orElse(null) ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+        if (connection.owner != owner) throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+        return githubAppClient.verifyRepository(requireConnectedInstallation(connection), repo)
     }
 
     /** `connected`가 아니면 409 CONFLICT (app-service.yaml의 "연결이 connected가 아니면 CONFLICT" 선례와 같다) */

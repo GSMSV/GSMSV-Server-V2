@@ -46,6 +46,17 @@ class FakeGithubAppClientTest {
     }
 
     @Test
+    fun `저장소 재확인은 등록한 저장소만 찾고 나머지는 404다`() {
+        client.registerRepositories("999", listOf(GithubRepositoryInfo("a/1", false, "main")))
+
+        assertEquals(GithubRepositoryInfo("a/1", false, "main"), client.verifyRepository("999", "a/1"))
+        assertEquals(
+            ErrorCode.RESOURCE_NOT_FOUND,
+            assertFailsWith<BusinessException> { client.verifyRepository("999", "a/2") }.errorCode,
+        )
+    }
+
+    @Test
     fun `failWith를 지정하면 모든 호출이 그 오류로 실패한다`() {
         client.failWith(BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE))
 

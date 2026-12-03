@@ -157,10 +157,29 @@ class HttpGithubAppClient(
         limit: Int,
     ): GithubPage<GithubBranchInfo> {
         val token = installationToken(installationId)
-        val repoBody =
+        val defaultBranch = fetchRepository(token, repo).defaultBranch
+        val page = decodePage(cursor)
+        val result =
+            fetchPage("list-branches", "/repos/$repo/branches?per_page=$limit&page=$page", token) {
+                mapper.readValue(it, object : TypeReference<List<GithubBranchResponse>>() {})
+            }
+        val items = result.items.map { GithubBranchInfo(it.name, it.name == defaultBranch) }
+        return GithubPage(items, nextPageCursor(page, result.hasNext))
+    }
+
+    override fun verifyRepository(
+        installationId: String,
+        repo: String,
+    ): GithubRepositoryInfo = fetchRepository(installationToken(installationId), repo)
+
+    /** repo는 "owner/repo" 형태라 템플릿 변수로 넘기면 '/'가 %2F로 인코딩된다. 그대로 이어 붙인다 */
+    private fun fetchRepository(
+        token: String,
+        repo: String,
+    ): GithubRepositoryInfo {
+        val body =
             try {
                 call("get-repo") {
-                    // repo는 "owner/repo" 형태라 템플릿 변수로 넘기면 '/'가 %2F로 인코딩된다. 그대로 이어 붙인다
                     apiClient
                         .get()
                         .uri("/repos/$repo")
@@ -171,14 +190,8 @@ class HttpGithubAppClient(
             } catch (e: ClientErrorException) {
                 throw clientErrorToResponse("get-repo", e.status)
             }
-        val defaultBranch = mapper.readValue(repoBody, GithubRepoResponse::class.java).defaultBranch
-        val page = decodePage(cursor)
-        val result =
-            fetchPage("list-branches", "/repos/$repo/branches?per_page=$limit&page=$page", token) {
-                mapper.readValue(it, object : TypeReference<List<GithubBranchResponse>>() {})
-            }
-        val items = result.items.map { GithubBranchInfo(it.name, it.name == defaultBranch) }
-        return GithubPage(items, nextPageCursor(page, result.hasNext))
+        val parsed = mapper.readValue(body, GithubRepositoryResponse::class.java)
+        return GithubRepositoryInfo(parsed.fullName, parsed.private, parsed.defaultBranch)
     }
 
     private fun <T> fetchPage(
@@ -360,11 +373,6 @@ private data class GithubOrgMembershipResponse(
 private data class GithubInstallationTokenResponse(
     val token: String,
     @param:JsonProperty("expires_at") val expiresAt: String,
-)
-
-@JsonIgnoreProperties(ignoreUnknown = true)
-private data class GithubRepoResponse(
-    @param:JsonProperty("default_branch") val defaultBranch: String,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
