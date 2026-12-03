@@ -122,7 +122,9 @@ class AppServiceCommandService(
     ) {
         when (type) {
             AppServiceType.WEB -> {
-                if (isPublic && subdomain == null) throw invalidField("subdomain", "공개 web 서비스는 서브도메인이 필요합니다.")
+                if (isPublic != (subdomain != null)) {
+                    throw invalidField("subdomain", "공개 web 서비스는 서브도메인이 필요하고, 비공개 web 서비스는 서브도메인을 가질 수 없습니다.")
+                }
             }
 
             AppServiceType.WORKER -> {
@@ -157,7 +159,15 @@ class AppServiceCommandService(
         username: String,
         password: String,
     ) = (registryAuthCipher ?: throw BusinessException(ErrorCode.REGISTRY_AUTH_NOT_CONFIGURED))
-        .encrypt(image.substringBefore('/'), username, password)
+        .encrypt(registryAddressOf(image), username, password)
+
+    /** 첫 구간이 호스트(점·콜론 포함 또는 localhost)로 보일 때만 레지스트리 주소로 본다. `nginx`, `user/app` 같은 Docker Hub 참조는 아니다 */
+    private fun registryAddressOf(image: String): String {
+        val host = image.substringBefore('/')
+        val looksLikeHost = host != image && (host.contains('.') || host.contains(':') || host == "localhost")
+        if (!looksLikeHost) throw invalidField("source.registry_auth", "비공개 레지스트리 주소가 있는 이미지 참조여야 합니다.")
+        return host
+    }
 
     private fun checkSubdomainAvailable(subdomain: String) {
         val availability = subdomainAvailabilityService.check(subdomain)

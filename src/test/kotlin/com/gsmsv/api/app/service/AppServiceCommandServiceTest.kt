@@ -138,6 +138,16 @@ class AppServiceCommandServiceTest {
     }
 
     @Test
+    fun `비공개 web은 서브도메인을 가질 수 없다`() {
+        val request = createRequest(isPublic = false, subdomain = "welcome-api")
+
+        assertEquals(
+            ErrorCode.VALIDATION_FAILED,
+            assertThrows<BusinessException> { service().create(UserActor(USER_ID), GRN, request) }.errorCode,
+        )
+    }
+
+    @Test
     fun `같은 앱 안의 이름 중복은 ALREADY_EXISTS다`() {
         every { serviceRepository.existsByAppIdAndName(APP_ID, "backend") } returns true
 
@@ -210,6 +220,23 @@ class AppServiceCommandServiceTest {
             assertThrows<BusinessException> { service(cipher = null).create(UserActor(USER_ID), GRN, createRequest(source = source)) }
 
         assertEquals(ErrorCode.REGISTRY_AUTH_NOT_CONFIGURED, error.errorCode)
+    }
+
+    @Test
+    fun `호스트가 없는 이미지 참조의 레지스트리 인증 정보는 VALIDATION_FAILED다`() {
+        val key = Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+        for (image in listOf("nginx", "user/app")) {
+            val source = CreateServiceSourceRequest.Image(image, RegistryAuthRequest("user", "pass"))
+
+            val error =
+                assertThrows<BusinessException> {
+                    service(
+                        AppRegistryAuthCipher(key),
+                    ).create(UserActor(USER_ID), GRN, createRequest(source = source))
+                }
+
+            assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
+        }
     }
 
     @Test
