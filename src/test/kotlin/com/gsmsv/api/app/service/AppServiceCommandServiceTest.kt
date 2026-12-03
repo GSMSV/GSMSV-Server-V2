@@ -264,6 +264,19 @@ class AppServiceCommandServiceTest {
     }
 
     @Test
+    fun `비어 있는 레지스트리 인증 정보는 VALIDATION_FAILED다`() {
+        val key = Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+        val source = CreateServiceSourceRequest.Image("registry.example.test/team/image:1", Patchable.of(RegistryAuthRequest(" ", "pass")))
+
+        val error =
+            assertThrows<BusinessException> {
+                service(AppRegistryAuthCipher(key)).create(UserActor(USER_ID), GRN, createRequest(source = source))
+            }
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
+    }
+
+    @Test
     fun `이미 쓰는 서브도메인은 ALREADY_EXISTS다`() {
         every { subdomainAvailabilityService.check("taken-name") } returns SubdomainAvailabilityResponse(false, "taken")
 
@@ -308,6 +321,19 @@ class AppServiceCommandServiceTest {
             ErrorCode.VALIDATION_FAILED,
             assertThrows<BusinessException> { service().update(UserActor(USER_ID), GRN, SERVICE_ID, UpdateServiceRequest()) }.errorCode,
         )
+    }
+
+    @Test
+    fun `수정 요청의 공백뿐인 이름은 VALIDATION_FAILED다`() {
+        val service = webService()
+        stubForUpdate(service)
+
+        val error =
+            assertThrows<BusinessException> {
+                service().update(UserActor(USER_ID), GRN, SERVICE_ID, UpdateServiceRequest(name = "   "))
+            }
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
     }
 
     @Test

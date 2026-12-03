@@ -8,6 +8,7 @@ import com.gsmsv.api.app.domain.AppService
 import com.gsmsv.api.app.domain.AppServiceSource
 import com.gsmsv.api.app.domain.AppServiceStatus
 import com.gsmsv.api.app.domain.AppServiceType
+import com.gsmsv.api.app.domain.EncryptedRegistryAuth
 import com.gsmsv.api.app.dto.CreateServiceRequest
 import com.gsmsv.api.app.dto.CreateServiceSourceRequest
 import com.gsmsv.api.app.dto.ServiceCreatedResponse
@@ -253,12 +254,18 @@ class AppServiceCommandService(
             }
         }
 
+    /** Patchable은 Bean Validation의 @Valid가 안쪽 값까지 전파되지 않으므로 여기서 직접 검사한다 */
     private fun encryptRegistryAuth(
         image: String,
         username: String,
         password: String,
-    ) = (registryAuthCipher ?: throw BusinessException(ErrorCode.REGISTRY_AUTH_NOT_CONFIGURED))
-        .encrypt(registryAddressOf(image), username, password)
+    ): EncryptedRegistryAuth {
+        if (username.isBlank() || password.isBlank()) {
+            throw invalidField("source.registry_auth", "레지스트리 인증 정보는 비어 있을 수 없습니다.")
+        }
+        return (registryAuthCipher ?: throw BusinessException(ErrorCode.REGISTRY_AUTH_NOT_CONFIGURED))
+            .encrypt(registryAddressOf(image), username, password)
+    }
 
     /** 소스 변경은 생성과 같은 재확인을 거치고, 저장소 연결·레지스트리 인증 정보 변경은 감사 로그에 남긴다 */
     private fun resolveSourceForUpdate(
