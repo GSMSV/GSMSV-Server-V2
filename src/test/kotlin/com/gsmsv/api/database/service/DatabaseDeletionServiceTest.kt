@@ -7,6 +7,7 @@ import com.gsmsv.api.database.domain.DatabaseEngine
 import com.gsmsv.api.database.domain.DatabaseStatus
 import com.gsmsv.api.database.provisioner.FakeDatabaseProvisioner
 import com.gsmsv.api.database.provisioner.SharedDatabaseProvisioner
+import com.gsmsv.api.database.repository.DatabaseQuotaLock
 import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.UserActor
@@ -32,6 +33,7 @@ import kotlin.test.assertNull
 
 class DatabaseDeletionServiceTest {
     private val repository = mockk<DatabaseRepository>()
+    private val quotaLock = mockk<DatabaseQuotaLock>(relaxed = true)
     private val operationService = mockk<OperationService>()
     private val auditRecorder = mockk<AuditRecorder>(relaxed = true)
     private val notificationSender = mockk<NotificationSender>(relaxed = true)
@@ -90,15 +92,32 @@ class DatabaseDeletionServiceTest {
     }
 
     @Test
-    fun `만드는 중이거나 이미 삭제 중인 DB는 409 CONFLICT이다`() {
+    fun `만드는 중이거나 삭제 작업이 진행 중인 DB는 409 CONFLICT이다`() {
         val creating = creatingDatabase()
         val deleting = activeDatabase().apply { startDeleting() }
+        every { operationService.hasUnfinished(deleting, setOf(OperationType.DATABASE_DELETE)) } returns true
 
         for (database in listOf(creating, deleting)) {
             val error = assertFailsWith<BusinessException> { service().beginDeletion(actor, database, ENCODED_NAME, ME) }
             assertEquals(ErrorCode.CONFLICT, error.errorCode)
         }
         verify(exactly = 0) { operationService.register(any(), any(), any()) }
+    }
+
+    @Test
+    fun `지난 삭제가 실패해 삭제 중에 남은 DB는 소유자 잠금을 잡고 다시 지운다`() {
+        val deleting = activeDatabase().apply { startDeleting() }
+        every { operationService.hasUnfinished(deleting, setOf(OperationType.DATABASE_DELETE)) } returns false
+
+        val response = service().beginDeletion(actor, deleting, ENCODED_NAME, ME)
+
+        assertEquals(OPERATION_ID, response.operation.id)
+        assertEquals(DatabaseStatus.DELETING, deleting.status)
+        verifyOrder {
+            quotaLock.lock(Database.OwnerType.TEAM, TEAM)
+            operationService.hasUnfinished(deleting, setOf(OperationType.DATABASE_DELETE))
+            operationService.register(OperationType.DATABASE_DELETE, deleting, ME)
+        }
     }
 
     @Test
@@ -158,6 +177,7 @@ class DatabaseDeletionServiceTest {
         provisioner: SharedDatabaseProvisioner = this.provisioner,
     ) = DatabaseDeletionService(
         repository,
+        quotaLock,
         operationService,
         auditRecorder,
         notificationSender,

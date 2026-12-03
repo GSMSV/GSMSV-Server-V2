@@ -4,10 +4,13 @@ import com.gsmsv.api.audit.domain.AuditEventType
 import com.gsmsv.api.audit.service.AuditRecorder
 import com.gsmsv.api.database.domain.Database
 import com.gsmsv.api.database.domain.DatabaseIsolation
+import com.gsmsv.api.database.domain.DatabaseStatus
 import com.gsmsv.api.database.dto.DatabaseOperationResource
 import com.gsmsv.api.database.provisioner.SharedDatabaseProvisioner
+import com.gsmsv.api.database.repository.DatabaseQuotaLock
 import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.global.authorization.Actor
+import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
@@ -34,6 +37,7 @@ import java.time.temporal.ChronoUnit
 @Service
 class DatabaseDeletionService(
     private val databaseRepository: DatabaseRepository,
+    private val quotaLock: DatabaseQuotaLock,
     private val operationService: OperationService,
     private val auditRecorder: AuditRecorder,
     private val notificationSender: NotificationSender,
@@ -51,8 +55,15 @@ class DatabaseDeletionService(
         ConfirmationHeaders.requireName(confirmName, database.name)
         // 전용형 서버 삭제는 2차다
         if (database.isolation == DatabaseIsolation.DEDICATED) throw BusinessException(ErrorCode.NOT_SUPPORTED_FOR_DEDICATED)
-        // 만드는 중인 DB는 만들기가 끝난 뒤 다시 지워야 한다. 이미 삭제 중이어도 409다
+        // 만드는 중인 DB는 만들기가 끝난 뒤 다시 지워야 한다
         if (!database.canStartDeleting) throw BusinessException(ErrorCode.CONFLICT)
+        if (database.status == DatabaseStatus.DELETING) {
+            // 지난 삭제가 실패로 끝나 deleting에 남은 DB만 다시 지운다. 삭제 작업이 진행 중이면 409다 (#231)
+            // 상태가 그대로라 @Version이 동시 요청을 막지 못하므로, 소유자 잠금을 잡은 뒤 진행 중인 작업을 본다
+            val ownerType = if (database.owner is Owner.User) Database.OwnerType.USER else Database.OwnerType.TEAM
+            quotaLock.lock(ownerType, database.owner.id)
+            if (operationService.hasUnfinished(database, setOf(OperationType.DATABASE_DELETE))) throw BusinessException(ErrorCode.CONFLICT)
+        }
         // 연결이 없으면 작업이 끝날 수 없어 DB가 deleting에 묶인다. 상태를 바꾸기 전에 실패시킨다
         provisionerProvider.requireAvailable()
 

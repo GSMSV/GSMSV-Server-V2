@@ -160,7 +160,10 @@ class Database(
         restorePreBackupId = null
     }
 
-    /** 만드는 중이거나 이미 삭제 중·삭제된 DB는 삭제를 시작할 수 없다 */
+    /**
+     * 만드는 중·복원 중이거나 삭제된 DB는 삭제를 시작할 수 없다.
+     * 지난 삭제 작업이 실패해 `deleting`에 남은 DB는 다시 시작할 수 있다. 삭제 작업이 아직 끝나지 않았는지는 service가 본다 (#231)
+     */
     val canStartDeleting: Boolean
         get() = status in DELETABLE
 
@@ -204,7 +207,7 @@ class Database(
                 name.codePointCount(0, name.length) in NAME_LENGTH &&
                 name.codePoints().noneMatch(Character::isISOControl)
 
-        private val DELETABLE = setOf(DatabaseStatus.ACTIVE, DatabaseStatus.SUSPENDED, DatabaseStatus.FAILED)
+        private val DELETABLE = setOf(DatabaseStatus.ACTIVE, DatabaseStatus.SUSPENDED, DatabaseStatus.FAILED, DatabaseStatus.DELETING)
 
         fun create(
             id: String,
