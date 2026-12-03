@@ -59,3 +59,16 @@ interface OperationReader<T : OperationRecord> {
 interface TeamReader<T : TeamResource> {
     fun findById(id: String): T?
 }
+
+/**
+ * GRN이 없는 외부 연결(GitHub 앱 설치 연결 등). 소유자는 개인 또는 팀이고, [connectedByUserId]는
+ * [Grant.LEADER_OR_DEVOPS_OR_SELF] 판단의 대상(target) 사용자로 쓰인다.
+ */
+interface GithubConnectionRecord : OwnedResource {
+    val connectedByUserId: String
+}
+
+/** GitHub 연결 조회 포트. [GithubConnectionLoader] 밖에서는 부르지 않는다. */
+interface GithubConnectionReader<T : GithubConnectionRecord> {
+    fun findById(id: String): T?
+}

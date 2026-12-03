@@ -47,12 +47,21 @@ class RuleTableTest {
 
     @Test
     fun `일반 팀원은 대상이 본인이어도 DevOps 역할을 회수할 수 없다`() {
-        assertEquals(memberActions, allowedActions(TeamRole.MEMBER, targetsSelf = true))
+        // GitHub 연결을 끊는 동작(LEADER_OR_DEVOPS_OR_SELF)은 대상이 본인이면 역할과 상관없이 허용된다
+        assertEquals(memberActions + Action.DISCONNECT_GITHUB_CONNECTION, allowedActions(TeamRole.MEMBER, targetsSelf = true))
     }
 
     @Test
     fun `팀장은 관리자 전용 동작을 뺀 모든 동작을 할 수 있다`() {
         assertEquals(Action.entries.toSet() - adminOnlyActions, allowedActions(TeamRole.LEADER))
+    }
+
+    @Test
+    fun `GitHub 연결 끊기는 팀장·DevOps는 항상, 일반 팀원은 본인일 때만 할 수 있다`() {
+        assertEquals(true, RuleTable.allows(TeamRole.LEADER, Action.DISCONNECT_GITHUB_CONNECTION))
+        assertEquals(true, RuleTable.allows(TeamRole.DEVOPS, Action.DISCONNECT_GITHUB_CONNECTION))
+        assertEquals(false, RuleTable.allows(TeamRole.MEMBER, Action.DISCONNECT_GITHUB_CONNECTION))
+        assertEquals(true, RuleTable.allows(TeamRole.MEMBER, Action.DISCONNECT_GITHUB_CONNECTION, targetsSelf = true))
     }
 
     @Test

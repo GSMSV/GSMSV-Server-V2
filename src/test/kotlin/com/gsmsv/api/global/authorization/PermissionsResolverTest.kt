@@ -38,10 +38,11 @@ class PermissionsResolverTest {
 
     @Test
     fun `로더와 같은 규칙표로 판단한다`() {
+        // 이 resolve(actor, team, actions)는 항상 요청자 본인을 대상으로 판단하므로(KDoc 참고) targetsSelf는 늘 true다
         for (role in TeamRole.entries) {
             val permissions = resolver(role).resolve(UserActor(ME), FakeTeam(TEAM), Action.entries)
             for (action in Action.entries) {
-                val expected = RuleTable.allows(role, action, targetsSelf = action == Action.REVOKE_DEVOPS)
+                val expected = RuleTable.allows(role, action, targetsSelf = true)
                 assertEquals(expected, permissions[action.permissionKey], "$role $action")
             }
         }

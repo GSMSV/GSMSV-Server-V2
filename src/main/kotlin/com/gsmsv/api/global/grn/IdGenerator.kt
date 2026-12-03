@@ -32,6 +32,9 @@ object IdGenerator {
     /** 오래 걸리는 작업(operation) id. 예: `op-7w8k9q0p1a2s` */
     fun operationId(): String = generate(IdPattern.OPERATION_PREFIX, IdPattern.LONG_LENGTH)
 
+    /** GitHub 앱 설치 연결 id. 예: `ghc-4p8w2k9m1xza` */
+    fun githubConnectionId(): String = generate(IdPattern.GITHUB_CONNECTION_PREFIX, IdPattern.LONG_LENGTH)
+
     private fun generate(
         prefix: String,
         length: Int,

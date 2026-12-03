@@ -35,6 +35,7 @@ enum class ErrorCode(
     EXTENSION_NOT_YET_AVAILABLE(HttpStatus.CONFLICT, "아직 사용 기간을 연장할 수 없습니다."),
     TEAM_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인되지 않은 팀은 이 동작을 할 수 없습니다."),
     INVITATION_EMAIL_MISMATCH(HttpStatus.FORBIDDEN, "초대 대상 이메일과 로그인한 계정이 다릅니다."),
+    GITHUB_ACCOUNT_MISMATCH(HttpStatus.FORBIDDEN, "설치된 GitHub 계정이 연결할 수 있는 계정과 다릅니다."),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "자원을 찾을 수 없습니다."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "연결을 찾을 수 없습니다."),
     GONE(HttpStatus.GONE, "초대가 만료되었거나 더 이상 유효하지 않습니다."),

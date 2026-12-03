@@ -74,6 +74,27 @@ class IdParserTest {
     }
 
     @Test
+    fun `맞는 GitHub 연결 id는 그대로 돌려준다`() {
+        assertEquals("ghc-4p8w2k9m1xza", IdParser.requireGithubConnectionId("ghc-4p8w2k9m1xza"))
+    }
+
+    @Test
+    fun `새로 만든 GitHub 연결 id는 형식 검사를 통과한다`() {
+        repeat(100) {
+            val id = IdGenerator.githubConnectionId()
+            assertEquals(id, IdParser.requireGithubConnectionId(id))
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["", "ghc-4p8w2k9m1xz", "ghc-4p8w2k9m1xzax", "ghc-4p8w2k9m1xzl", "GHC-4p8w2k9m1xza", "team-4p8w2k9m1xza"],
+    )
+    fun `틀린 GitHub 연결 id는 INVALID_RESOURCE_ID로 거절한다`(id: String) {
+        assertEquals(ErrorCode.INVALID_RESOURCE_ID, assertThrows<BusinessException> { IdParser.requireGithubConnectionId(id) }.errorCode)
+    }
+
+    @Test
     fun `맞는 하위 자원 id는 접두사 10종 모두 종류와 함께 돌려준다`() {
         val examples =
             mapOf(
