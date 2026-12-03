@@ -111,10 +111,10 @@ class DatabaseTest {
     }
 
     @Test
-    fun `앞뒤 공백이 있거나 비었거나 30자를 넘는 이름은 받지 않는다`() {
+    fun `앞뒤 공백이 있거나 비었거나 30자를 넘거나 제어 문자가 든 이름은 받지 않는다`() {
         val database = newDatabase()
 
-        for (name in listOf("", "   ", " 이름", "이름 ", "가".repeat(31))) {
+        for (name in listOf("", "   ", " 이름", "이름 ", "가".repeat(31), "주문\nDB", "주문\tDB", "주문\u0000DB")) {
             assertFailsWith<IllegalArgumentException> { database.rename(name) }
         }
         database.rename("가".repeat(30))

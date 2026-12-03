@@ -39,7 +39,7 @@ class DatabaseManageService(
         if (!Database.isValidName(name)) {
             throw BusinessException(
                 ErrorCode.VALIDATION_FAILED,
-                details = mapOf("fields" to listOf(FieldErrorDetail("name", "DB 이름은 공백 제거 후 1~30자여야 합니다."))),
+                details = mapOf("fields" to listOf(FieldErrorDetail("name", Database.NAME_RULE_MESSAGE))),
             )
         }
         if (database.status !in MANAGEABLE) throw BusinessException(ErrorCode.CONFLICT)
