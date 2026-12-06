@@ -7,9 +7,11 @@ import com.gsmsv.api.database.dto.DatabaseExtendResponse
 import com.gsmsv.api.database.dto.RenameDatabaseResponse
 import com.gsmsv.api.database.provisioner.SharedDatabaseProvisioner
 import com.gsmsv.api.database.repository.DatabaseRepository
+import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.grn.ResourceType
 import com.gsmsv.api.global.response.FieldErrorDetail
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.stereotype.Service
@@ -75,6 +77,21 @@ class DatabaseManageService(
             provisionerProvider.requireAvailable().unlock(database.id)
         }
         return DatabaseExtendResponse(database.expiresAt)
+    }
+
+    /**
+     * 다른 도메인(칸 설정 수정 등)이 DB GRN으로 소유자를 다시 확인할 때 쓴다 (app-cell.yaml 8.16).
+     * GRN의 소유자 칸 값은 쓰지 않고 id로 조회한 DB의 실제 소유자만 본다. 소유자가 다르거나 없으면 404(있는지 드러내지 않는다)
+     */
+    @Transactional(readOnly = true)
+    fun findForOwner(
+        grn: String,
+        owner: Owner,
+    ): Database {
+        val resourceId = GrnParser.parse(grn, ResourceType.DATABASE).value
+        val database = databaseRepository.findByIdAndDeletedAtIsNull(resourceId) ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+        if (database.owner != owner) throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+        return database
     }
 
     private companion object {
