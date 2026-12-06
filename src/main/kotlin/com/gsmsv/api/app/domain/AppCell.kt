@@ -35,20 +35,71 @@ class AppCell(
     @Column(name = "app_id", nullable = false, updatable = false, length = 16)
     val appId: String = service.parentId,
     initialProductionSubdomain: String? = null,
+    initialMemoryMb: Int = DEFAULT_MEMORY_MIB.toInt(),
+    initialCpu: Double = DEFAULT_CPU,
+    initialAlwaysOn: Boolean = false,
+    initialRunInNonProduction: Boolean = false,
+    initialDatabaseId: String? = null,
 ) {
     @Column(name = "production_subdomain", length = 63)
     final var productionSubdomain: String? = initialProductionSubdomain
+        private set
+
+    @Column(name = "memory_mb", nullable = false)
+    final var memoryMb: Int = initialMemoryMb
+        private set
+
+    @Column(name = "cpu", nullable = false)
+    final var cpu: Double = initialCpu
+        private set
+
+    @Column(name = "always_on", nullable = false)
+    final var alwaysOn: Boolean = initialAlwaysOn
+        private set
+
+    @Column(name = "run_in_non_production", nullable = false)
+    final var runInNonProduction: Boolean = initialRunInNonProduction
+        private set
+
+    @Column(name = "database_id", length = 15)
+    final var databaseId: String? = initialDatabaseId
         private set
 
     init {
         require(id == AppCellId(service.id, environment.id)) { "칸의 서비스·환경 id가 다릅니다." }
         require(service.parentId == environment.parentId && appId == service.parentId) { "서비스와 환경의 앱이 다릅니다." }
         validateSubdomain(initialProductionSubdomain)
+        requireValidMemoryMb(initialMemoryMb)
+        requireValidCpu(initialCpu)
     }
 
     fun changeProductionSubdomain(subdomain: String?) {
         validateSubdomain(subdomain)
         productionSubdomain = subdomain
+    }
+
+    fun changeMemoryMb(value: Int) {
+        requireValidMemoryMb(value)
+        memoryMb = value
+    }
+
+    fun changeCpu(value: Double) {
+        requireValidCpu(value)
+        cpu = value
+    }
+
+    /** `worker` 서비스의 production 칸은 항상 상시 실행이라 바꿀 수 없다 (app-cell.yaml 8.16) */
+    fun changeAlwaysOn(value: Boolean) {
+        require(service.type == AppServiceType.WEB) { "worker 서비스의 상시 실행 여부는 바꿀 수 없습니다." }
+        alwaysOn = value
+    }
+
+    fun changeRunInNonProduction(value: Boolean) {
+        runInNonProduction = value
+    }
+
+    fun connectDatabase(databaseId: String?) {
+        this.databaseId = databaseId
     }
 
     private fun validateSubdomain(subdomain: String?) {
@@ -62,9 +113,18 @@ class AppCell(
         require(SUBDOMAIN_PATTERN.matches(subdomain)) { "서브도메인 형식이 올바르지 않습니다." }
     }
 
+    private fun requireValidMemoryMb(value: Int) {
+        require(value in 512..1024) { "칸 메모리는 512~1024 MiB여야 합니다." }
+    }
+
+    private fun requireValidCpu(value: Double) {
+        require(value in 0.1..1.0) { "칸 CPU는 0.1~1 vCPU여야 합니다." }
+    }
+
     companion object {
-        // 칸은 아직 칸마다 다른 메모리를 저장하지 않는다. 새 칸은 모두 이 값이다 (app-service.yaml "칸(서비스 × 환경)")
+        // 칸은 만들 때 이 값으로 시작한다 (app-service.yaml "칸(서비스 × 환경)"). 기본 CPU는 계약이 범위만 정해 서버가 고른 제안값이다
         const val DEFAULT_MEMORY_MIB = 512L
+        const val DEFAULT_CPU = 0.5
 
         private val SUBDOMAIN_PATTERN = Regex("^[a-z](?!.*--)[a-z0-9-]{1,61}[a-z0-9]$")
 
@@ -72,6 +132,14 @@ class AppCell(
             service: AppService,
             environment: AppEnvironment,
             productionSubdomain: String? = null,
-        ) = AppCell(AppCellId(service.id, environment.id), service, environment, service.parentId, productionSubdomain)
+        ) = AppCell(
+            AppCellId(service.id, environment.id),
+            service,
+            environment,
+            service.parentId,
+            productionSubdomain,
+            // 워커는 production 칸에서만 기본으로 상시 실행한다 (app-service.yaml "칸(서비스 × 환경)")
+            initialAlwaysOn = service.type == AppServiceType.WORKER && environment.name == "production",
+        )
     }
 }

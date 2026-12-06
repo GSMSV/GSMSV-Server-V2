@@ -36,6 +36,7 @@ gsmsv:
   app:
     subdomain:
       reserved: []
+      base-domain: ${APP_BASE_DOMAIN:localhost}
   auth:
     frontend-url: ${AUTH_FRONTEND_URL:}
   github-webhook:
