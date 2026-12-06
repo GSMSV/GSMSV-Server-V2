@@ -60,7 +60,14 @@ class AppServicePersistenceTest
             val source = AppServiceSource.Github("ghc-5r8t2y6w3kqm", "example/repo", "backend", listOf("backend/**"))
             val service =
                 services.saveAndFlush(
-                    AppService(IdGenerator.subResourceId(SubResourceType.SERVICE), app, "웹", AppServiceType.WEB, source, isPublic = true),
+                    AppService(
+                        IdGenerator.subResourceId(SubResourceType.SERVICE),
+                        app,
+                        "웹",
+                        AppServiceType.WEB,
+                        source,
+                        initialIsPublic = true,
+                    ),
                 )
             cells.saveAndFlush(AppCell.of(service, app.environments.single(), "hello-app"))
             entityManager.clear()
@@ -137,7 +144,7 @@ class AppServicePersistenceTest
                         "웹",
                         AppServiceType.WEB,
                         AppServiceSource.Archive,
-                        isPublic = true,
+                        initialIsPublic = true,
                     ),
                 )
             cells.saveAndFlush(AppCell.of(service, app.environments.single(), subdomain))

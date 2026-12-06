@@ -62,7 +62,7 @@ class AppServiceModelTest {
 
     @Test
     fun `칸은 같은 앱의 서비스와 환경을 묶고 production 서브도메인만 저장한다`() {
-        val web = AppService("service-7qz3m8k2", app, "웹", AppServiceType.WEB, AppServiceSource.Archive, isPublic = true)
+        val web = AppService("service-7qz3m8k2", app, "웹", AppServiceType.WEB, AppServiceSource.Archive, initialIsPublic = true)
         val production = app.environments.single()
         val cell = AppCell.of(web, production, "hello-app")
 

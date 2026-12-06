@@ -3,6 +3,8 @@ package com.gsmsv.api.app.dto
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.annotation.JsonSubTypes
 import com.fasterxml.jackson.annotation.JsonTypeInfo
+import com.fasterxml.jackson.annotation.JsonUnwrapped
+import com.gsmsv.api.global.json.Patchable
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
@@ -50,8 +52,7 @@ sealed interface CreateServiceSourceRequest {
     data class Image(
         @field:NotBlank
         val image: String,
-        @field:Valid
-        val registryAuth: RegistryAuthRequest? = null,
+        val registryAuth: Patchable<RegistryAuthRequest> = Patchable.absent(),
     ) : CreateServiceSourceRequest
 
     data object Archive : CreateServiceSourceRequest
@@ -68,4 +69,37 @@ data class ServiceCreatedResponse(
     val id: String,
     val name: String,
     val type: String,
+)
+
+data class UpdateServiceRequest(
+    @field:Size(max = 30)
+    val name: String? = null,
+    @field:Valid
+    val source: CreateServiceSourceRequest? = null,
+    val startCommand: Patchable<String> = Patchable.absent(),
+    @JsonProperty("public")
+    val isPublic: Boolean? = null,
+    val subdomain: Patchable<String> = Patchable.absent(),
+    val healthcheckPath: Patchable<String> = Patchable.absent(),
+    val preDeployCommand: Patchable<String> = Patchable.absent(),
+    @field:Min(1)
+    @field:Max(1800)
+    val preDeployTimeoutSec: Int? = null,
+) {
+    val hasAnyField: Boolean
+        get() =
+            name != null || source != null || isPublic != null || preDeployTimeoutSec != null ||
+                startCommand.isPresent || subdomain.isPresent || healthcheckPath.isPresent || preDeployCommand.isPresent
+}
+
+data class UpdateServiceResponse(
+    @get:JsonUnwrapped
+    val detail: ServiceDetailResponse,
+    val overriddenByConfigFile: List<String> = emptyList(),
+)
+
+/** 8.10 삭제 응답의 `resource`. 계약 `ServiceOperationResponse` */
+data class ServiceOperationResource(
+    val id: String,
+    val status: String,
 )
