@@ -14,6 +14,7 @@ import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.SubResourceType
+import com.gsmsv.api.global.lifecycle.LifecycleStatus
 import com.gsmsv.api.global.response.FieldErrorDetail
 import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.dto.OperationAcceptedResponse
@@ -53,8 +54,12 @@ class ConsoleDeploymentService(
     ): OperationAcceptedResponse<DeploymentOperationResource> {
         val environment = cellQueryService.loadEnvironment(app, environmentId)
         cellQueryService.loadCell(service, environment)
-        if (app.status == APP_SUSPENDED) throw BusinessException(ErrorCode.APP_SUSPENDED)
-        if (app.status == APP_DELETING || service.status == AppServiceStatus.DELETING) throw BusinessException(ErrorCode.CONFLICT)
+        if (app.isSuspended) throw BusinessException(ErrorCode.APP_SUSPENDED)
+        if (app.lifecycleStatus == LifecycleStatus.DELETING ||
+            service.status == AppServiceStatus.DELETING
+        ) {
+            throw BusinessException(ErrorCode.CONFLICT)
+        }
 
         val deployment =
             when (val source = service.source) {
@@ -120,10 +125,4 @@ class ConsoleDeploymentService(
 
     private fun invalidCommit(reason: String): BusinessException =
         BusinessException(ErrorCode.VALIDATION_FAILED, details = mapOf("fields" to listOf(FieldErrorDetail("commit", reason))))
-
-    private companion object {
-        // 앱 상태는 아직 문자열이다. 만료로 정지된 앱을 suspended로 바꾸는 일은 자원 수명 공통 처리(#32)가 한다
-        const val APP_SUSPENDED = "suspended"
-        const val APP_DELETING = "deleting"
-    }
 }
