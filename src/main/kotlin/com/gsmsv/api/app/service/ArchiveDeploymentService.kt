@@ -36,6 +36,7 @@ class ArchiveDeploymentService(
     private val operationService: OperationService,
     private val storage: ArchiveStorage,
     private val properties: ArchiveDeploymentProperties,
+    private val retentionService: DeploymentRetentionService,
 ) {
     /** [app]과 [service]는 하위 자원 로더가 돌려준 값이어야 한다. 환경은 같은 앱 소속인지 여기서 확인한다 */
     @Transactional
@@ -73,6 +74,7 @@ class ArchiveDeploymentService(
                     ),
                 )
             val operation = operationService.register(OperationType.DEPLOYMENT_CREATE, app, deployment, createdBy)
+            retentionService.trim(service.id, environment.id)
             return OperationAcceptedResponse.of(operation, DeploymentOperationResource.from(deployment))
         } catch (exception: RuntimeException) {
             storage.delete(key)

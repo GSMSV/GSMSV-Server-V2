@@ -1,11 +1,15 @@
 package com.gsmsv.api.app.domain
 
 import com.gsmsv.api.global.authorization.SubResource
+import jakarta.persistence.CollectionTable
 import jakarta.persistence.Column
+import jakarta.persistence.ElementCollection
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
+import jakarta.persistence.FetchType
 import jakarta.persistence.Id
+import jakarta.persistence.JoinColumn
 import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
 import java.time.Instant
@@ -52,6 +56,16 @@ class Deployment(
     final var updatedAt: Instant = initialCreatedAt
         private set
 
+    // 기록을 만들 때 다섯 단계를 함께 만든다. 목록에서는 읽지 않아 LAZY로 둔다
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(name = "app_deployment_steps", joinColumns = [JoinColumn(name = "deployment_id")])
+    private val stepRows: MutableList<DeploymentStep> =
+        DeploymentStepName.entries.map { DeploymentStep(it, initialStepStatus(it)) }.toMutableList()
+
+    /** [DeploymentStepName] 선언 순서 */
+    val steps: List<DeploymentStep>
+        get() = stepRows.sortedBy { it.name.ordinal }
+
     override val parentId: String
         get() = appId
 
@@ -61,6 +75,14 @@ class Deployment(
             "콘솔 배포에는 커밋과 이미지 중 하나만 있어야 합니다."
         }
     }
+
+    // 콘솔에서 시작한 배포(압축 파일·콘솔)는 CI 결과를 기다리지 않고 승인도 없다. 이미지 배포는 빌드하지 않는다
+    private fun initialStepStatus(name: DeploymentStepName): DeploymentStepStatus =
+        when (name) {
+            DeploymentStepName.CI, DeploymentStepName.APPROVAL -> DeploymentStepStatus.NOT_REQUIRED
+            DeploymentStepName.BUILD -> if (image != null) DeploymentStepStatus.NOT_REQUIRED else DeploymentStepStatus.PENDING
+            DeploymentStepName.PRE_DEPLOY, DeploymentStepName.DEPLOY -> DeploymentStepStatus.PENDING
+        }
 
     @PreUpdate
     fun updateTimestamp() {

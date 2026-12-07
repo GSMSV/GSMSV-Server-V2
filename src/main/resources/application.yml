@@ -44,6 +44,10 @@ gsmsv:
         # 올린 압축 파일을 빌드 전까지 두는 곳. 최대 크기를 바꾸면 spring.servlet.multipart 한도도 맞춘다
         directory: ${APP_ARCHIVE_STORAGE_DIR:./data/app-archives}
         max-file-size: 100MB
+      build-log:
+        # 배포 기록별 빌드 로그를 두는 곳. 상한을 넘는 로그는 뒷부분을 버리고 저장한다
+        directory: ${APP_BUILD_LOG_STORAGE_DIR:./data/app-build-logs}
+        max-size: 10MB
     variable:
       # GSMSV가 칸에 주입하는 이름. 러너가 주입하는 이름이 정해지면 늘린다
       reserved-names: [PORT]

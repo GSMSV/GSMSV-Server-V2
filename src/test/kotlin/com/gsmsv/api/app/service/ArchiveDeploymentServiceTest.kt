@@ -36,7 +36,9 @@ class ArchiveDeploymentServiceTest {
     private val operationService = mockk<OperationService>()
     private val storage = mockk<ArchiveStorage>(relaxed = true)
     private val properties = ArchiveDeploymentProperties(maxFileSize = DataSize.ofBytes(16))
-    private val service = ArchiveDeploymentService(cellQueryService, deploymentRepository, operationService, storage, properties)
+    private val retentionService = mockk<DeploymentRetentionService>(relaxed = true)
+    private val service =
+        ArchiveDeploymentService(cellQueryService, deploymentRepository, operationService, storage, properties, retentionService)
 
     private val app = App(APP_ID, "앱", Owner.User(USER_ID), USER_ID, Instant.parse("2027-01-01T00:00:00Z"))
     private val production = app.environments.single()
@@ -69,6 +71,7 @@ class ArchiveDeploymentServiceTest {
         assertEquals("archive", response.resource.trigger)
         assertEquals("deployment.create", response.operation.type)
         verify { storage.write("${deployment.id}.tar.gz", any()) }
+        verify { retentionService.trim(SERVICE_ID, production.id) }
     }
 
     @Test

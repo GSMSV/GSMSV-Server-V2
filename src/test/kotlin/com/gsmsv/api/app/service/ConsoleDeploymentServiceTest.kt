@@ -38,8 +38,16 @@ class ConsoleDeploymentServiceTest {
     private val operationService = mockk<OperationService>()
     private val githubConnectionQueryService = mockk<GithubConnectionQueryService>()
     private val transactionManager = mockk<PlatformTransactionManager>(relaxed = true)
+    private val retentionService = mockk<DeploymentRetentionService>(relaxed = true)
     private val service =
-        ConsoleDeploymentService(cellQueryService, deploymentRepository, operationService, githubConnectionQueryService, transactionManager)
+        ConsoleDeploymentService(
+            cellQueryService,
+            deploymentRepository,
+            operationService,
+            githubConnectionQueryService,
+            retentionService,
+            transactionManager,
+        )
 
     private val app = App(APP_ID, "앱", Owner.User(USER_ID), USER_ID, Instant.parse("2027-01-01T00:00:00Z"))
     private val production = app.environments.single().apply { changeBranch("main") }
@@ -78,6 +86,7 @@ class ConsoleDeploymentServiceTest {
         assertEquals("queued", response.resource.status)
         assertEquals("console", response.resource.trigger)
         assertEquals("deployment.create", response.operation.type)
+        verify { retentionService.trim(SERVICE_ID, production.id) }
     }
 
     @Test

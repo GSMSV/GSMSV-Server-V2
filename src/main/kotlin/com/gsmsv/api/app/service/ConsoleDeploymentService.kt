@@ -35,6 +35,7 @@ class ConsoleDeploymentService(
     private val deploymentRepository: DeploymentRepository,
     private val operationService: OperationService,
     private val githubConnectionQueryService: GithubConnectionQueryService,
+    private val retentionService: DeploymentRetentionService,
     transactionManager: PlatformTransactionManager,
 ) {
     private val saveTransaction = TransactionTemplate(transactionManager)
@@ -80,6 +81,7 @@ class ConsoleDeploymentService(
             saveTransaction.execute {
                 val saved = deploymentRepository.save(deployment)
                 val operation = operationService.register(OperationType.DEPLOYMENT_CREATE, app, saved, createdBy)
+                retentionService.trim(service.id, environment.id)
                 OperationAcceptedResponse.of(operation, DeploymentOperationResource.from(saved))
             },
         )
