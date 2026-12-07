@@ -22,9 +22,11 @@ enum class ErrorCode(
     GITHUB_WEBHOOK_SIGNATURE_INVALID(HttpStatus.UNAUTHORIZED, "GitHub webhook 서명을 확인하지 못했습니다."),
     GITHUB_WEBHOOK_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "GitHub webhook 설정을 사용할 수 없습니다."),
     REGISTRY_AUTH_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "비공개 레지스트리 인증 정보 저장을 사용할 수 없습니다."),
+    APP_SECRET_VARIABLE_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "비밀 변수 저장을 사용할 수 없습니다."),
     ALREADY_LINKED(HttpStatus.CONFLICT, "이미 다른 계정에 연결된 외부 계정입니다."),
     CONNECTION_EXISTS(HttpStatus.CONFLICT, "이미 연결된 계정입니다."),
     CONFIRMATION_MISMATCH(HttpStatus.BAD_REQUEST, "확인 값이 대상과 다릅니다."),
+    RESERVED_NAME(HttpStatus.BAD_REQUEST, "GSMSV가 쓰는 이름이라 쓸 수 없습니다."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "이 동작을 할 권한이 없습니다."),
     ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 이름입니다."),
@@ -69,5 +71,6 @@ enum class ErrorCode(
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
     GATEWAY_SYNC_FAILED(HttpStatus.BAD_GATEWAY, "게이트웨이 반영에 실패했습니다."),
     UPSTREAM_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "가상화 서버가 응답하지 않습니다."),
+    NO_FREE_PORT(HttpStatus.SERVICE_UNAVAILABLE, "빈 외부 포트를 찾지 못했습니다. 잠시 후 다시 시도해 주세요."),
     INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다."),
 }

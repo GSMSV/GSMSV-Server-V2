@@ -10,6 +10,7 @@ import com.gsmsv.api.infra.vm.InfraVmState
 import com.gsmsv.api.infra.vm.VmInfraClient
 import com.gsmsv.api.infra.vm.VmPower
 import com.gsmsv.api.network.service.DomainService
+import com.gsmsv.api.network.service.PortForwardService
 import com.gsmsv.api.notification.domain.NotificationCategory
 import com.gsmsv.api.notification.service.NotificationMessage
 import com.gsmsv.api.notification.service.NotificationSender
@@ -38,9 +39,11 @@ class VmManageCompletionHandlerTest {
     private val sender = mockk<NotificationSender>(relaxed = true)
     private val infraClient = mockk<VmInfraClient>()
     private val domainService = mockk<DomainService>(relaxed = true)
+    private val portForwardService = mockk<PortForwardService>(relaxed = true)
     private val loader = ServiceResourceLoader(AuthorizationPolicy(mockk()), mockk(relaxed = true))
     private val resizeHandler = VmResizeCompletionHandler(loader, vmReader, infraClient, sender)
-    private val deleteHandler = VmDeleteCompletionHandler(loader, vmReader, domainService, sender, Clock.fixed(NOW, ZoneOffset.UTC))
+    private val deleteHandler =
+        VmDeleteCompletionHandler(loader, vmReader, domainService, portForwardService, sender, Clock.fixed(NOW, ZoneOffset.UTC))
 
     init {
         every { vmReader.type } returns ResourceType.VM
@@ -101,6 +104,7 @@ class VmManageCompletionHandlerTest {
         assertEquals(VmStatus.DELETED, vm.status)
         assertEquals(NOW, vm.deletedAt)
         verify { domainService.removeAllOf(vm) }
+        verify { portForwardService.removeAllOf(vm) }
         verify { sender.send(Owner.Team(TEAM_ID), capture(message)) }
         assertEquals(NotificationCategory.DELETED, message.captured.category)
     }
@@ -115,6 +119,7 @@ class VmManageCompletionHandlerTest {
 
         assertEquals(VmStatus.DELETING, vm.status)
         verify(exactly = 0) { domainService.removeAllOf(any()) }
+        verify(exactly = 0) { portForwardService.removeAllOf(any()) }
         verify { sender.send(Owner.User(USER_ID), capture(message)) }
         assertEquals(NotificationCategory.RESOURCE_FAILED, message.captured.category)
     }

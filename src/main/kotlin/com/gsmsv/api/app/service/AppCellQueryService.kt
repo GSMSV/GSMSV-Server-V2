@@ -10,6 +10,7 @@ import com.gsmsv.api.app.domain.AppServiceType
 import com.gsmsv.api.app.dto.CellDetailResponse
 import com.gsmsv.api.app.repository.AppCellRepository
 import com.gsmsv.api.app.repository.AppEnvironmentRepository
+import com.gsmsv.api.app.repository.AppVariableRepository
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.Actor
 import com.gsmsv.api.global.authorization.PermissionsResolver
@@ -31,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional
 class AppCellQueryService(
     private val environmentRepository: AppEnvironmentRepository,
     private val cellRepository: AppCellRepository,
+    private val variableRepository: AppVariableRepository,
     private val permissionsResolver: PermissionsResolver,
     private val subdomainProperties: AppSubdomainProperties,
 ) {
@@ -72,7 +74,8 @@ class AppCellQueryService(
         permissions: Map<String, Boolean>,
     ): CellDetailResponse {
         val databaseGrn = cell.databaseId?.let { GrnParser.format(app.owner.id, it) }
-        return CellDetailResponse.from(cell, urlOf(cell), databaseGrn, permissions)
+        val variables = variableRepository.findAllByCell(cell.id.serviceId, cell.id.environmentId)
+        return CellDetailResponse.from(cell, urlOf(cell), databaseGrn, variables, permissions)
     }
 
     /** 비공개 서비스나 worker는 공개 주소가 없다. production은 서브도메인, 그 밖은 자동 생성 주소다 (one-touch-deploy.md 5장) */
