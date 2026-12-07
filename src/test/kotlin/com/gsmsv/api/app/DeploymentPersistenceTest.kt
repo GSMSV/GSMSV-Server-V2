@@ -8,6 +8,8 @@ import com.gsmsv.api.app.domain.AppServiceSource
 import com.gsmsv.api.app.domain.AppServiceType
 import com.gsmsv.api.app.domain.Deployment
 import com.gsmsv.api.app.domain.DeploymentStatus
+import com.gsmsv.api.app.domain.DeploymentStepName
+import com.gsmsv.api.app.domain.DeploymentStepStatus
 import com.gsmsv.api.app.domain.DeploymentTrigger
 import com.gsmsv.api.app.repository.AppCellRepository
 import com.gsmsv.api.app.repository.AppRepository
@@ -25,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.PageRequest
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import kotlin.test.assertEquals
@@ -106,15 +109,68 @@ class DeploymentPersistenceTest
             }
         }
 
+        @Test
+        fun `배포 기록을 만들면 다섯 단계를 함께 저장하고 로더용 조회가 단계까지 읽는다`() {
+            val app = saveApp()
+            val service = saveService(app)
+            val deployment = deployments.saveAndFlush(deploymentOf(app, service, app.environments.single().id))
+            entityManager.clear()
+
+            val loaded = deployments.findWithStepsById(deployment.id)!!
+            entityManager.clear()
+
+            assertEquals(DeploymentStepName.entries, loaded.steps.map { it.name })
+            assertEquals(DeploymentStepStatus.NOT_REQUIRED, loaded.steps.first { it.name == DeploymentStepName.CI }.status)
+            assertEquals(DeploymentStepStatus.PENDING, loaded.steps.first { it.name == DeploymentStepName.BUILD }.status)
+        }
+
+        @Test
+        fun `목록은 최신 순이고 칸·상태로 거르며 커서 뒤부터 읽는다`() {
+            val app = saveApp()
+            val service = saveService(app)
+            val other = saveService(app, "워커")
+            val environmentId = app.environments.single().id
+            val oldest = deployments.save(deploymentOf(app, service, environmentId, Instant.parse("2026-11-01T00:00:00Z")))
+            val middle = deployments.save(deploymentOf(app, other, environmentId, Instant.parse("2026-11-02T00:00:00Z")))
+            val newest = deployments.save(deploymentOf(app, service, environmentId, Instant.parse("2026-11-03T00:00:00Z")))
+            deployments.flush()
+
+            val all = deployments.findPage(app.id, null, null, null, null, null, PageRequest.of(0, 10))
+            assertEquals(listOf(newest.id, middle.id, oldest.id), all.map { it.id })
+
+            val byService =
+                deployments.findPage(
+                    app.id,
+                    service.id,
+                    environmentId,
+                    DeploymentStatus.QUEUED,
+                    null,
+                    null,
+                    PageRequest.of(0, 10),
+                )
+            assertEquals(listOf(newest.id, oldest.id), byService.map { it.id })
+
+            val afterCursor = deployments.findPage(app.id, null, null, null, newest.createdAt, newest.id, PageRequest.of(0, 10))
+            assertEquals(listOf(middle.id, oldest.id), afterCursor.map { it.id })
+
+            val failed = deployments.findPage(app.id, null, null, DeploymentStatus.FAILED, null, null, PageRequest.of(0, 10))
+            assertEquals(emptyList(), failed)
+
+            assertEquals(listOf(newest.id, oldest.id), deployments.findAllInCellNewestFirst(service.id, environmentId).map { it.id })
+        }
+
         private fun saveApp(): App =
             apps.saveAndFlush(
                 App(IdGenerator.resourceId(ResourceType.APP), "앱", Owner.User(USER_ID), USER_ID, Instant.parse("2027-01-01T00:00:00Z")),
             )
 
-        private fun saveService(app: App): AppService {
+        private fun saveService(
+            app: App,
+            name: String = "웹",
+        ): AppService {
             val service =
                 services.saveAndFlush(
-                    AppService(IdGenerator.subResourceId(SubResourceType.SERVICE), app, "웹", AppServiceType.WEB, AppServiceSource.Archive),
+                    AppService(IdGenerator.subResourceId(SubResourceType.SERVICE), app, name, AppServiceType.WEB, AppServiceSource.Archive),
                 )
             cells.saveAndFlush(AppCell.of(service, app.environments.single()))
             return service
@@ -124,9 +180,19 @@ class DeploymentPersistenceTest
             app: App,
             service: AppService,
             environmentId: String,
+            createdAt: Instant = Instant.now(),
         ): Deployment {
             val id = IdGenerator.subResourceId(SubResourceType.DEPLOYMENT)
-            return Deployment(id, app.id, service.id, environmentId, DeploymentTrigger.ARCHIVE, "$id.zip", USER_ID)
+            return Deployment(
+                id,
+                app.id,
+                service.id,
+                environmentId,
+                DeploymentTrigger.ARCHIVE,
+                "$id.zip",
+                USER_ID,
+                initialCreatedAt = createdAt,
+            )
         }
 
         private fun consoleDeploymentOf(
