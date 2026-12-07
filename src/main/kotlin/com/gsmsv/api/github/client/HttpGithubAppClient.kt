@@ -172,6 +172,55 @@ class HttpGithubAppClient(
         repo: String,
     ): GithubRepositoryInfo = fetchRepository(installationToken(installationId), repo)
 
+    // 브랜치 이름에는 '/'가 들어갈 수 있어서 템플릿 변수로 넘겨 %2F로 인코딩한다. GitHub는 인코딩한 이름도 받는다
+    override fun findBranchHead(
+        installationId: String,
+        repo: String,
+        branch: String,
+    ): String? {
+        val token = installationToken(installationId)
+        val body =
+            try {
+                call("get-branch") {
+                    apiClient
+                        .get()
+                        .uri("/repos/$repo/branches/{branch}", branch)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+                        .retrieve()
+                        .body(String::class.java)
+                }
+            } catch (e: ClientErrorException) {
+                if (e.status == NOT_FOUND) return null
+                throw upstreamUnavailable("get-branch")
+            }
+        return mapper.readValue(body, GithubBranchDetailResponse::class.java).commit.sha
+    }
+
+    /** base에 [sha], head에 [branch]를 두고 비교한다. head가 앞서거나 같으면 [sha]는 브랜치 최신 커밋이거나 그 조상이다 */
+    override fun isCommitOnBranch(
+        installationId: String,
+        repo: String,
+        branch: String,
+        sha: String,
+    ): Boolean {
+        val token = installationToken(installationId)
+        val body =
+            try {
+                call("compare-commits") {
+                    apiClient
+                        .get()
+                        .uri("/repos/$repo/compare/{basehead}?per_page=1", "$sha...$branch")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+                        .retrieve()
+                        .body(String::class.java)
+                }
+            } catch (e: ClientErrorException) {
+                if (e.status == NOT_FOUND) return false
+                throw upstreamUnavailable("compare-commits")
+            }
+        return mapper.readValue(body, GithubCompareResponse::class.java).status in COMMIT_ON_BRANCH_STATUSES
+    }
+
     /** repo는 "owner/repo" 형태라 템플릿 변수로 넘기면 '/'가 %2F로 인코딩된다. 그대로 이어 붙인다 */
     private fun fetchRepository(
         token: String,
@@ -324,6 +373,7 @@ class HttpGithubAppClient(
         const val TOKEN_REFRESH_MARGIN_SECONDS = 30L
         const val UNAVAILABLE_MESSAGE = "GitHub API가 응답하지 않습니다."
         val CLIENT_ERROR_RANGE = 400..499
+        val COMMIT_ON_BRANCH_STATUSES = setOf("ahead", "identical")
 
         fun parsePrivateKey(pem: String): RSAPrivateKey {
             val cleaned =
@@ -390,4 +440,19 @@ private data class GithubRepositoryListResponse(
 @JsonIgnoreProperties(ignoreUnknown = true)
 private data class GithubBranchResponse(
     val name: String,
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+private data class GithubCommitRefResponse(
+    val sha: String,
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+private data class GithubBranchDetailResponse(
+    val commit: GithubCommitRefResponse,
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+private data class GithubCompareResponse(
+    val status: String,
 )

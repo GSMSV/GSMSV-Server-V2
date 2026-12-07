@@ -114,6 +114,36 @@ class GithubConnectionQueryServiceTest {
         assertEquals(listOf("main" to true, "dev" to false), page.items.map { it.name to it.default })
     }
 
+    @Test
+    fun `배포용 브랜치 최신 커밋과 커밋 확인은 설치 id로 GitHub API를 조회한다`() {
+        val connection = connected("ghc-hhhhhhhhhhhh", Instant.now())
+        every { repository.findById(connection.id) } returns Optional.of(connection)
+        every { githubAppClient.findBranchHead("123456", "example/repo", "main") } returns "a".repeat(40)
+        every { githubAppClient.isCommitOnBranch("123456", "example/repo", "main", "b".repeat(40)) } returns true
+
+        assertEquals("a".repeat(40), query.findBranchHead(connection.id, Owner.User(userId), "example/repo", "main"))
+        assertEquals(true, query.isCommitOnBranch(connection.id, Owner.User(userId), "example/repo", "main", "b".repeat(40)))
+    }
+
+    @Test
+    fun `배포용 조회도 소유자가 다르면 404, connected가 아니면 409다`() {
+        val connection = connected("ghc-jjjjjjjjjjjj", Instant.now())
+        every { repository.findById(connection.id) } returns Optional.of(connection)
+        val otherOwner =
+            assertThrows<BusinessException> {
+                query.findBranchHead(connection.id, Owner.User("user-z9z9z9z9z9z9"), "example/repo", "main")
+            }
+        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, otherOwner.errorCode)
+
+        val connecting = GithubConnection.start(IdGenerator.githubConnectionId(), Owner.User(userId), userId)
+        every { repository.findById(connecting.id) } returns Optional.of(connecting)
+        val notConnected =
+            assertThrows<BusinessException> {
+                query.isCommitOnBranch(connecting.id, Owner.User(userId), "example/repo", "main", "b".repeat(40))
+            }
+        assertEquals(ErrorCode.CONFLICT, notConnected.errorCode)
+    }
+
     private fun connected(
         id: String,
         createdAt: Instant,

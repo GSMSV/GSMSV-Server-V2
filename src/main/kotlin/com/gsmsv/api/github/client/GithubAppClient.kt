@@ -43,6 +43,21 @@ interface GithubAppClient {
         installationId: String,
         repo: String,
     ): GithubRepositoryInfo
+
+    /** 브랜치 최신 커밋의 SHA를 설치 액세스 토큰으로 조회한다. 저장소나 브랜치를 볼 수 없으면(404) null이다 */
+    fun findBranchHead(
+        installationId: String,
+        repo: String,
+        branch: String,
+    ): String?
+
+    /** [sha]가 [branch]의 최신 커밋이거나 그 조상인지 설치 액세스 토큰으로 확인한다. 그 저장소에 없는 커밋(404)이면 false다 */
+    fun isCommitOnBranch(
+        installationId: String,
+        repo: String,
+        branch: String,
+        sha: String,
+    ): Boolean
 }
 
 /** 사용자 코드 교환으로 얻은 신원. [accessToken]은 같은 요청 안에서만 쓰고 저장하지 않는다 */
