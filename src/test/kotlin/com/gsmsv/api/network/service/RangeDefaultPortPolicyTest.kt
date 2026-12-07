@@ -9,6 +9,7 @@ import com.gsmsv.api.network.repository.PortForwardRepository
 import com.gsmsv.api.vm.domain.Vm
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.time.Instant
@@ -34,11 +35,13 @@ class RangeDefaultPortPolicyTest {
 
     @Test
     fun `이미 쓰는 외부 포트는 고르지 않는다`() {
-        every { repository.findUsedExternalPorts(any()) } returns (20000..20008).toList()
+        // 후보는 무작위라, 뽑힌 후보 가운데 마지막 하나만 비워 두어 결과를 고정한다
+        val candidates = slot<Collection<Int>>()
+        every { repository.findUsedExternalPorts(capture(candidates)) } answers { candidates.captured.toList().dropLast(1) }
 
         val defaults = policy.allocate(vm(), listOf(PortForwardKind.SSH))
 
-        assertEquals(20009, defaults.single().externalPort)
+        assertEquals(candidates.captured.last(), defaults.single().externalPort)
     }
 
     @Test
