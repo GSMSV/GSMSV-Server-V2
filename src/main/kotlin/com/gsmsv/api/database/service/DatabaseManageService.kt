@@ -12,14 +12,13 @@ import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
 import com.gsmsv.api.global.grn.ResourceType
+import com.gsmsv.api.global.lifecycle.ResourceLifetime
 import com.gsmsv.api.global.response.FieldErrorDetail
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
-import java.time.Duration
 import java.time.Instant
-import java.time.temporal.ChronoUnit
 
 /**
  * DB 이름 수정(7.7)과 사용 기간 연장(7.9). 로더가 돌려준 [Database]를 받으므로 권한 판단은 끝난 상태다.
@@ -52,13 +51,12 @@ class DatabaseManageService(
     }
 
     /**
-     * 만료 7일 전부터 14일씩 늘린다. 기준점은 "지금"과 기존 만료일 중 늦은 쪽이라 유예 중 연장해도 만료일 뒤로만 늘어난다.
+     * 만료 7일 전부터 14일씩 늘린다 ([ResourceLifetime], Contracts-V2 기능별 정책 8번). 기준점은 "지금"과 기존 만료일 중
+     * 늦은 쪽이라 유예 중 연장해도 만료일 뒤로만 늘어난다.
      *
      * 공유 DB 서버는 이 트랜잭션에 묶이지 않으므로 UPDATE를 먼저 내보내고(`saveAndFlush`) 계정 잠금 해제를 마지막에 한다.
      * 저장이 실패하거나 동시 변경과 충돌하면 계정은 풀리지 않고, 해제가 실패하면 예외로 트랜잭션이 되돌아간다.
      * 만료일은 DB 정밀도(마이크로초)에 맞춰 잘라, 응답과 이후 조회 값이 같다.
-     *
-     * **(미정)** 연장을 신청할 수 있는 시점(7일)과 연장 길이(14일)는 계약의 VM 기간 규칙을 따랐다.
      */
     @Transactional
     fun extend(database: Database): DatabaseExtendResponse {
@@ -66,12 +64,8 @@ class DatabaseManageService(
         if (database.isolation == DatabaseIsolation.DEDICATED) throw BusinessException(ErrorCode.NOT_SUPPORTED_FOR_DEDICATED)
         if (database.status !in MANAGEABLE) throw BusinessException(ErrorCode.CONFLICT)
 
-        val now = Instant.now(clock)
-        if (now.isBefore(database.expiresAt.minus(EXTEND_WINDOW))) throw BusinessException(ErrorCode.EXTENSION_NOT_YET_AVAILABLE)
-
         val wasSuspended = database.status == DatabaseStatus.SUSPENDED
-        val base = if (now.isAfter(database.expiresAt)) now else database.expiresAt
-        database.extend(base.plus(EXTEND_LENGTH).truncatedTo(ChronoUnit.MICROS))
+        database.extend(ResourceLifetime.extendedExpiry(Instant.now(clock), database.expiresAt))
         databaseRepository.saveAndFlush(database)
         if (wasSuspended) {
             provisionerProvider.requireAvailable().unlock(database.id)
@@ -95,9 +89,6 @@ class DatabaseManageService(
     }
 
     private companion object {
-        val EXTEND_WINDOW: Duration = Duration.ofDays(7)
-        val EXTEND_LENGTH: Duration = Duration.ofDays(14)
-
         // 이름 수정·연장 모두 정지 유예 중에도 할 수 있다. 만드는 중·삭제 중·실패한 DB는 409 CONFLICT다 (계약 7.7·7.9)
         val MANAGEABLE = setOf(DatabaseStatus.ACTIVE, DatabaseStatus.SUSPENDED)
     }
