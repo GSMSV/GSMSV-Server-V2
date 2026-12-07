@@ -7,6 +7,7 @@ import com.gsmsv.api.app.dto.EnvironmentDetailResponse
 import com.gsmsv.api.app.dto.EnvironmentSummaryResponse
 import com.gsmsv.api.app.repository.AppEnvironmentResourceReader
 import com.gsmsv.api.app.repository.AppResourceReader
+import com.gsmsv.api.app.service.AppEnvironmentCommandService
 import com.gsmsv.api.app.service.AppEnvironmentQueryService
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.LoadedSubResource
@@ -24,8 +25,10 @@ import com.ninjasquad.springmockk.MockkBean
 import io.mockk.every
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.patch
 import java.time.Instant
 
 @ApiWebMvcTest(AppEnvironmentController::class)
@@ -47,6 +50,9 @@ class AppEnvironmentControllerTest(
 
     @MockkBean
     private lateinit var queryService: AppEnvironmentQueryService
+
+    @MockkBean
+    private lateinit var commandService: AppEnvironmentCommandService
 
     @Test
     fun `환경 목록은 로더를 통과한 앱으로 조회하고 snake_case로 돌려준다`() {
@@ -149,6 +155,59 @@ class AppEnvironmentControllerTest(
                 status { isBadRequest() }
                 jsonPath("$.code") { value("INVALID_GRN") }
             }
+    }
+
+    @Test
+    fun `환경 수정은 200과 바뀐 상세를 돌려준다`() {
+        every { commandService.update(UserActor(ME), GRN, ENV_ID, any()) } returns
+            EnvironmentDetailResponse(
+                id = ENV_ID,
+                name = "production",
+                kind = "standard",
+                branch = "develop",
+                autoDeploy = true,
+                waitForCi = false,
+                cells = emptyList(),
+                createdAt = Instant.parse("2026-10-29T09:00:00Z"),
+                updatedAt = Instant.parse("2026-10-29T09:00:00Z"),
+                permissions = mapOf("view" to true, "update" to true),
+            )
+
+        mockMvc
+            .patch("/api/v2/apps/$GRN/envs/$ENV_ID") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"branch":"develop"}"""
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.id") { value(ENV_ID) }
+                jsonPath("$.branch") { value("develop") }
+            }
+    }
+
+    @Test
+    fun `수정 요청에 아무 필드도 없으면 400 VALIDATION_FAILED다`() {
+        every { commandService.update(UserActor(ME), GRN, ENV_ID, any()) } throws
+            BusinessException(ErrorCode.VALIDATION_FAILED)
+
+        mockMvc
+            .patch("/api/v2/apps/$GRN/envs/$ENV_ID") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = "{}"
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("VALIDATION_FAILED") }
+            }
+    }
+
+    @Test
+    fun `수정도 토큰이 없으면 401이다`() {
+        mockMvc
+            .patch("/api/v2/apps/$GRN/envs/$ENV_ID") {
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"branch":"develop"}"""
+            }.andExpect { status { isUnauthorized() } }
     }
 
     private fun app() = App(APP_ID, "앱", Owner.User(ME), ME, Instant.parse("2027-01-01T00:00:00Z"))

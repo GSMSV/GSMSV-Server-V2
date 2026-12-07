@@ -1,4 +1,4 @@
-package com.gsmsv.api.vm.service
+﻿package com.gsmsv.api.vm.service
 
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
@@ -36,7 +36,7 @@ class VmCreateCompletionHandler(
         // 요청 밖의 내부 작업이라 SYSTEM으로 같은 로더를 지난다
         val vm =
             try {
-                loader.load(SystemActor, operation.targetGrn, Action.UPDATE, vmReader)
+                loader.load(SystemActor, requireNotNull(operation.targetGrn), Action.UPDATE, vmReader)
             } catch (e: BusinessException) {
                 // 만드는 사이 지워진 VM이면 맞출 상태가 없다. 예외를 던지면 operation 마무리까지 되돌아가므로 넘어간다
                 log.warn { "끝난 VM 만들기의 대상 VM이 없다: operationId=${operation.id}, code=${e.errorCode}" }
@@ -44,7 +44,7 @@ class VmCreateCompletionHandler(
             }
         if (vm.status != VmStatus.CREATING) return
 
-        val resource = NotificationResource(grn = operation.targetGrn, name = vm.name)
+        val resource = NotificationResource(grn = requireNotNull(operation.targetGrn), name = vm.name)
         if (operation.status == OperationStatus.SUCCEEDED) {
             vm.markActive()
             notificationSender.send(

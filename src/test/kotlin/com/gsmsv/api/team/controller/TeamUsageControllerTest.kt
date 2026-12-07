@@ -15,6 +15,7 @@ import com.gsmsv.api.team.dto.TeamDatabaseUsageResponse
 import com.gsmsv.api.team.dto.TeamUsageResponse
 import com.gsmsv.api.team.dto.TeamVmUsageResponse
 import com.gsmsv.api.team.service.TeamApiService
+import com.gsmsv.api.team.service.TeamDissolutionService
 import com.gsmsv.api.team.service.TeamInvitationService
 import com.gsmsv.api.team.service.TeamService
 import com.gsmsv.api.team.service.TeamUsageService
@@ -42,6 +43,8 @@ class TeamUsageControllerTest(
     @MockkBean private lateinit var teamInvitationService: TeamInvitationService
 
     @MockkBean private lateinit var teamUsageService: TeamUsageService
+
+    @MockkBean private lateinit var teamDissolutionService: TeamDissolutionService
 
     @Test
     fun `팀원은 팀 사용량과 한도를 조회한다`() {

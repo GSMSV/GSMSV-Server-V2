@@ -1,4 +1,4 @@
-package com.gsmsv.api.database.service
+﻿package com.gsmsv.api.database.service
 
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
@@ -79,7 +79,7 @@ class DatabaseDeletionPoller(
     // 로더가 대상을 돌려주지 않으면(이미 삭제 표시됨, GRN 불일치 등) 다시 해도 같으므로 다른 실패와 구분한다
     private fun loadTarget(operation: Operation) =
         try {
-            loader.load(SystemActor, operation.targetGrn, Action.DELETE, reader)
+            loader.load(SystemActor, requireNotNull(operation.targetGrn), Action.DELETE, reader)
         } catch (e: BusinessException) {
             throw TargetMissing(e.errorCode)
         }

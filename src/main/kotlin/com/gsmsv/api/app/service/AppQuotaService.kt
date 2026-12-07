@@ -1,11 +1,8 @@
 package com.gsmsv.api.app.service
 
-import com.gsmsv.api.app.domain.AppCell
 import com.gsmsv.api.app.domain.AppOwnerType
-import com.gsmsv.api.app.domain.AppServiceType
 import com.gsmsv.api.app.repository.AppCellRepository
 import com.gsmsv.api.app.repository.AppRepository
-import com.gsmsv.api.app.repository.AppServiceRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -14,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional
 class AppQuotaService(
     private val appRepository: AppRepository,
     private val cellRepository: AppCellRepository,
-    private val serviceRepository: AppServiceRepository,
 ) {
     /** 앱 개수·칸 메모리·상시 실행 칸은 삭제가 끝날 때까지 센다 (Contracts-V2 `policies/quota.md` 1장). */
     @Transactional(readOnly = true)
@@ -35,10 +31,9 @@ class AppQuotaService(
         AppQuotaUsage(
             countUsed = appRepository.countByOwnerTypeAndOwnerId(ownerType, ownerId),
             countLimit = countLimit,
-            memoryUsedMib = cellRepository.countByOwner(ownerType, ownerId) * AppCell.DEFAULT_MEMORY_MIB,
+            memoryUsedMib = cellRepository.sumMemoryMbByOwner(ownerType, ownerId),
             memoryLimitMib = memoryLimitMib,
-            // 워커는 production 칸에서만 기본으로 돈다. 그래서 워커 서비스 수가 그대로 상시 실행 칸 수다
-            alwaysOnUsed = serviceRepository.countByOwnerAndType(ownerType, ownerId, AppServiceType.WORKER),
+            alwaysOnUsed = cellRepository.countAlwaysOnByOwner(ownerType, ownerId),
             alwaysOnLimit = alwaysOnLimit,
         )
 }

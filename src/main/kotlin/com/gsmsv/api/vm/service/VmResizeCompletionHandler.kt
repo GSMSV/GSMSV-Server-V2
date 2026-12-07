@@ -1,4 +1,4 @@
-package com.gsmsv.api.vm.service
+﻿package com.gsmsv.api.vm.service
 
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
@@ -39,7 +39,7 @@ class VmResizeCompletionHandler(
         // 요청 밖의 내부 작업이라 SYSTEM으로 같은 로더를 지난다
         val vm =
             try {
-                loader.load(SystemActor, operation.targetGrn, Action.RESIZE, vmReader)
+                loader.load(SystemActor, requireNotNull(operation.targetGrn), Action.RESIZE, vmReader)
             } catch (e: BusinessException) {
                 log.warn { "끝난 VM 사양 변경의 대상 VM이 없다: operationId=${operation.id}, code=${e.errorCode}" }
                 return
@@ -62,7 +62,7 @@ class VmResizeCompletionHandler(
                     NotificationCategory.RESOURCE_FAILED,
                     "VM 사양을 바꾸지 못했습니다",
                     "${vm.name} VM의 사양을 바꾸지 못했습니다. 상세 화면에서 지금 사양을 확인해 주세요.",
-                    NotificationResource(grn = operation.targetGrn, name = vm.name),
+                    NotificationResource(grn = requireNotNull(operation.targetGrn), name = vm.name),
                 ),
             )
         }

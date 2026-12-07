@@ -68,7 +68,7 @@ class AppServiceQueryServiceTest {
 
     @Test
     fun `서비스 상세는 production 칸의 서브도메인과 실제 permissions를 담는다`() {
-        val web = AppService("service-eeeeeeee", app, "웹", AppServiceType.WEB, AppServiceSource.Archive, isPublic = true)
+        val web = AppService("service-eeeeeeee", app, "웹", AppServiceType.WEB, AppServiceSource.Archive, initialIsPublic = true)
         val production = app.environments.single()
         val cell = AppCell.of(web, production, "hello-app")
         every { cellRepository.findByServiceIdAndEnvironmentName(web.id, "production") } returns cell

@@ -34,6 +34,15 @@ data class EnvironmentCellResponse(
     val alwaysOn: Boolean,
 )
 
+data class UpdateEnvironmentRequest(
+    val branch: String? = null,
+    val autoDeploy: Boolean? = null,
+    val waitForCi: Boolean? = null,
+) {
+    val hasAnyField: Boolean
+        get() = branch != null || autoDeploy != null || waitForCi != null
+}
+
 data class EnvironmentDetailResponse(
     val id: String,
     val name: String,

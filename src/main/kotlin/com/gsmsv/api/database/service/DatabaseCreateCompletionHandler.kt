@@ -53,14 +53,14 @@ class DatabaseCreateCompletionHandler(
         // 요청 밖의 내부 작업이라 SYSTEM으로 같은 로더를 지난다
         val database =
             try {
-                loader.load(SystemActor, operation.targetGrn, Action.VIEW, reader)
+                loader.load(SystemActor, requireNotNull(operation.targetGrn), Action.VIEW, reader)
             } catch (e: BusinessException) {
                 log.warn { "끝난 DB 발급의 대상 DB가 없다: operationId=${operation.id}, code=${e.errorCode}" }
                 return
             }
         if (database.status != DatabaseStatus.CREATING) return
 
-        val resource = NotificationResource(grn = operation.targetGrn, name = database.name)
+        val resource = NotificationResource(grn = requireNotNull(operation.targetGrn), name = database.name)
         if (operation.status == OperationStatus.SUCCEEDED) {
             database.markActive()
             databaseRepository.saveAndFlush(database)

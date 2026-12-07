@@ -30,16 +30,11 @@ class AppService(
     @Column(name = "service_type", nullable = false, updatable = false, length = 8)
     val type: AppServiceType,
     initialSource: AppServiceSource,
-    @Column(name = "start_command", columnDefinition = "text")
-    val startCommand: String? = null,
-    @Column(name = "is_public", nullable = false)
-    val isPublic: Boolean = false,
-    @Column(name = "healthcheck_path", columnDefinition = "text")
-    val healthcheckPath: String? = null,
-    @Column(name = "pre_deploy_command", columnDefinition = "text")
-    val preDeployCommand: String? = null,
-    @Column(name = "pre_deploy_timeout_sec", nullable = false)
-    val preDeployTimeoutSec: Int = 600,
+    initialStartCommand: String? = null,
+    initialIsPublic: Boolean = false,
+    initialHealthcheckPath: String? = null,
+    initialPreDeployCommand: String? = null,
+    initialPreDeployTimeoutSec: Int = 600,
     initialCreatedAt: Instant = Instant.now(),
 ) : SubResource {
     @Column(nullable = false, length = 30)
@@ -53,21 +48,16 @@ class AppService(
 
     @Enumerated(EnumType.STRING)
     @Column(name = "source_type", nullable = false, length = 8)
-    private val sourceType: AppServiceSourceType =
-        when (initialSource) {
-            is AppServiceSource.Github -> AppServiceSourceType.GITHUB
-            is AppServiceSource.Image -> AppServiceSourceType.IMAGE
-            AppServiceSource.Archive -> AppServiceSourceType.ARCHIVE
-        }
+    private var sourceType: AppServiceSourceType = sourceTypeOf(initialSource)
 
     @Column(name = "connection_id", length = 16)
-    private val connectionId: String? = (initialSource as? AppServiceSource.Github)?.connectionId
+    private var connectionId: String? = (initialSource as? AppServiceSource.Github)?.connectionId
 
     @Column(name = "repo", columnDefinition = "text")
-    private val repo: String? = (initialSource as? AppServiceSource.Github)?.repo
+    private var repo: String? = (initialSource as? AppServiceSource.Github)?.repo
 
     @Column(name = "root_dir", columnDefinition = "text")
-    private val rootDir: String? = (initialSource as? AppServiceSource.Github)?.rootDir
+    private var rootDir: String? = (initialSource as? AppServiceSource.Github)?.rootDir
 
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(name = "app_service_watch_paths", joinColumns = [JoinColumn(name = "service_id")])
@@ -77,13 +67,33 @@ class AppService(
         (initialSource as? AppServiceSource.Github)?.watchPaths?.toMutableList() ?: mutableListOf()
 
     @Column(name = "image", columnDefinition = "text")
-    private val image: String? = (initialSource as? AppServiceSource.Image)?.image
+    private var image: String? = (initialSource as? AppServiceSource.Image)?.image
 
     @Column(name = "registry_address", columnDefinition = "text")
-    private val registryAddress: String? = (initialSource as? AppServiceSource.Image)?.registryAuth?.registryAddress
+    private var registryAddress: String? = (initialSource as? AppServiceSource.Image)?.registryAuth?.registryAddress
 
     @Column(name = "registry_auth_encrypted", columnDefinition = "text")
-    private val registryAuthEncrypted: String? = (initialSource as? AppServiceSource.Image)?.registryAuth?.ciphertext
+    private var registryAuthEncrypted: String? = (initialSource as? AppServiceSource.Image)?.registryAuth?.ciphertext
+
+    @Column(name = "start_command", columnDefinition = "text")
+    final var startCommand: String? = initialStartCommand
+        private set
+
+    @Column(name = "is_public", nullable = false)
+    final var isPublic: Boolean = initialIsPublic
+        private set
+
+    @Column(name = "healthcheck_path", columnDefinition = "text")
+    final var healthcheckPath: String? = initialHealthcheckPath
+        private set
+
+    @Column(name = "pre_deploy_command", columnDefinition = "text")
+    final var preDeployCommand: String? = initialPreDeployCommand
+        private set
+
+    @Column(name = "pre_deploy_timeout_sec", nullable = false)
+    final var preDeployTimeoutSec: Int = initialPreDeployTimeoutSec
+        private set
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = initialCreatedAt
@@ -130,6 +140,42 @@ class AppService(
         this.name = normalizeName(name)
     }
 
+    fun changeStartCommand(value: String?) {
+        startCommand = value
+    }
+
+    fun changeHealthcheckPath(value: String?) {
+        require(value == null || value.startsWith("/")) { "상태 확인 경로가 올바르지 않습니다." }
+        healthcheckPath = value
+    }
+
+    fun changePreDeployCommand(value: String?) {
+        preDeployCommand = value
+    }
+
+    fun changePreDeployTimeoutSec(value: Int) {
+        require(value in 1..1800) { "배포 전 명령 제한 시간이 올바르지 않습니다." }
+        preDeployTimeoutSec = value
+    }
+
+    fun changePublic(value: Boolean) {
+        require(type == AppServiceType.WEB || !value) { "워커는 공개 주소를 사용할 수 없습니다." }
+        isPublic = value
+    }
+
+    /** 소스 전체를 바꾼다. 이미지가 아닌 종류로 바뀌면 레지스트리 정보도 함께 지워진다 */
+    fun changeSource(newSource: AppServiceSource) {
+        sourceType = sourceTypeOf(newSource)
+        connectionId = (newSource as? AppServiceSource.Github)?.connectionId
+        repo = (newSource as? AppServiceSource.Github)?.repo
+        rootDir = (newSource as? AppServiceSource.Github)?.rootDir
+        watchPaths.clear()
+        watchPaths.addAll((newSource as? AppServiceSource.Github)?.watchPaths.orEmpty())
+        image = (newSource as? AppServiceSource.Image)?.image
+        registryAddress = (newSource as? AppServiceSource.Image)?.registryAuth?.registryAddress
+        registryAuthEncrypted = (newSource as? AppServiceSource.Image)?.registryAuth?.ciphertext
+    }
+
     fun beginDeletion() {
         check(status == AppServiceStatus.ACTIVE) { "삭제 중인 서비스입니다." }
         status = AppServiceStatus.DELETING
@@ -141,6 +187,13 @@ class AppService(
     }
 
     private companion object {
+        fun sourceTypeOf(source: AppServiceSource): AppServiceSourceType =
+            when (source) {
+                is AppServiceSource.Github -> AppServiceSourceType.GITHUB
+                is AppServiceSource.Image -> AppServiceSourceType.IMAGE
+                AppServiceSource.Archive -> AppServiceSourceType.ARCHIVE
+            }
+
         fun normalizeName(name: String): String {
             val normalized = name.trim()
             require(normalized.codePointCount(0, normalized.length) in 1..30) { "서비스 이름은 1~30자여야 합니다." }

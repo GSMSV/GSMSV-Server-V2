@@ -50,6 +50,32 @@ class TeamTest {
         assertEquals("이름 확인 필요", team.rejectionReason)
     }
 
+    @Test
+    fun `팀 해체 요청은 상태를 변경하고 중복 요청은 거부한다`() {
+        val team = Team(TEAM_ID, "테스트 팀", TeamStatus.APPROVED)
+
+        team.requestDissolution()
+
+        assertEquals(TeamStatus.DISSOLUTION_REQUESTED, team.status)
+        assertFailsWith<IllegalStateException> { team.requestDissolution() }
+    }
+
+    @Test
+    fun `승인되지 않은 팀 상태에서는 해체 요청을 거부한다`() {
+        listOf(
+            TeamStatus.PENDING,
+            TeamStatus.REJECTED,
+            TeamStatus.DISSOLUTION_REQUESTED,
+            TeamStatus.DISSOLVING,
+            TeamStatus.DISSOLVED,
+        ).forEach { status ->
+            val team = Team(TEAM_ID, "테스트 팀", status)
+
+            assertFailsWith<IllegalStateException> { team.requestDissolution() }
+            assertEquals(status, team.status)
+        }
+    }
+
     companion object {
         private const val TEAM_ID = "team-c3d4e5f6g7h8"
     }

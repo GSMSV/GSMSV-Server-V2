@@ -111,7 +111,8 @@ class DatabaseProvisionPoller(
     }
 
     // 요청 밖의 내부 작업이라 SYSTEM으로 같은 로더를 지난다. 행은 단계마다 새로 읽어 분리된 엔티티를 저장하지 않는다
-    private fun loadDatabase(operation: Operation): Database = loader.load(SystemActor, operation.targetGrn, Action.VIEW, reader)
+    private fun loadDatabase(operation: Operation): Database =
+        loader.load(SystemActor, requireNotNull(operation.targetGrn), Action.VIEW, reader)
 
     private fun <T> inStep(block: () -> T): T = checkNotNull(stepTransaction.execute { block() })
 
