@@ -245,9 +245,86 @@ class HttpGithubAppClientTest {
         )
     }
 
+    @Test
+    fun `브랜치 최신 커밋은 브랜치 이름을 인코딩해 조회한다`() {
+        expectInstallationToken()
+        apiServer
+            .expect(requestTo("http://api.test/repos/example/repo/branches/release%2F1.0"))
+            .andExpect(header("Authorization", "Bearer inst-token"))
+            .andRespond(withSuccess("""{"name":"release/1.0","commit":{"sha":"$SHA"}}""", MediaType.APPLICATION_JSON))
+
+        assertEquals(SHA, client.findBranchHead("999", "example/repo", "release/1.0"))
+    }
+
+    @Test
+    fun `볼 수 없는 브랜치(404)의 최신 커밋은 null이다`() {
+        expectInstallationToken()
+        apiServer.expect(requestTo("http://api.test/repos/example/repo/branches/main")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        assertNull(client.findBranchHead("999", "example/repo", "main"))
+    }
+
+    @Test
+    fun `브랜치가 커밋보다 앞서거나 같으면 브랜치에 있는 커밋이다`() {
+        expectInstallationToken()
+        listOf("ahead", "identical").forEach { status ->
+            apiServer
+                .expect(requestTo("http://api.test/repos/example/repo/compare/$SHA...main?per_page=1"))
+                .andExpect(header("Authorization", "Bearer inst-token"))
+                .andRespond(withSuccess("""{"status":"$status"}""", MediaType.APPLICATION_JSON))
+        }
+
+        assertTrue(client.isCommitOnBranch("999", "example/repo", "main", SHA))
+        assertTrue(client.isCommitOnBranch("999", "example/repo", "main", SHA))
+    }
+
+    @Test
+    fun `브랜치가 커밋보다 뒤지거나 갈라졌으면 브랜치에 없는 커밋이다`() {
+        expectInstallationToken()
+        listOf("behind", "diverged").forEach { status ->
+            apiServer
+                .expect(requestTo("http://api.test/repos/example/repo/compare/$SHA...main?per_page=1"))
+                .andRespond(withSuccess("""{"status":"$status"}""", MediaType.APPLICATION_JSON))
+        }
+
+        assertFalse(client.isCommitOnBranch("999", "example/repo", "main", SHA))
+        assertFalse(client.isCommitOnBranch("999", "example/repo", "main", SHA))
+    }
+
+    @Test
+    fun `저장소에 없는 커밋(404)은 브랜치에 없는 커밋이다`() {
+        expectInstallationToken()
+        apiServer
+            .expect(requestTo("http://api.test/repos/example/repo/compare/$SHA...main?per_page=1"))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        assertFalse(client.isCommitOnBranch("999", "example/repo", "main", SHA))
+    }
+
+    @Test
+    fun `커밋 비교가 5xx면 UPSTREAM_UNAVAILABLE이다`() {
+        expectInstallationToken()
+        apiServer
+            .expect(requestTo("http://api.test/repos/example/repo/compare/$SHA...main?per_page=1"))
+            .andRespond(withStatus(HttpStatus.BAD_GATEWAY))
+
+        assertEquals(
+            ErrorCode.UPSTREAM_UNAVAILABLE,
+            assertFailsWith<BusinessException> { client.isCommitOnBranch("999", "example/repo", "main", SHA) }.errorCode,
+        )
+    }
+
+    private fun expectInstallationToken() {
+        apiServer
+            .expect(requestTo("http://api.test/app/installations/999/access_tokens"))
+            .andRespond(withSuccess("""{"token":"inst-token","expires_at":"2026-01-01T01:00:00Z"}""", MediaType.APPLICATION_JSON))
+    }
+
     private fun encodePage(page: Int): String = Base64.getUrlEncoder().withoutPadding().encodeToString(page.toString().toByteArray())
 
     private companion object {
+        const val SHA = "3f2a9c1e7b4d6a8f0e2c4b6d8a0f1e3c5b7d9a1f"
+
         fun testPrivateKeyPem(): String {
             val keyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
             val body = Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(keyPair.private.encoded)
