@@ -62,6 +62,40 @@ class DeploymentPersistenceTest
         }
 
         @Test
+        fun `콘솔 배포 기록은 커밋이나 이미지 하나를 함께 저장한다`() {
+            val app = saveApp()
+            val service = saveService(app)
+            val environmentId = app.environments.single().id
+            val deployment = deployments.saveAndFlush(consoleDeploymentOf(app, service, environmentId, commitSha = "a".repeat(40)))
+            entityManager.clear()
+
+            val loaded = deployments.findById(deployment.id).orElseThrow()
+            assertEquals(DeploymentTrigger.CONSOLE, loaded.trigger)
+            assertEquals("a".repeat(40), loaded.commitSha)
+            assertEquals(null, loaded.image)
+        }
+
+        @Test
+        fun `커밋과 이미지가 모두 없는 콘솔 배포 기록은 DB가 막는다`() {
+            val app = saveApp()
+            val service = saveService(app)
+            val environmentId = app.environments.single().id
+
+            assertThrows<DataIntegrityViolationException> {
+                entityManager
+                    .createNativeQuery(
+                        "INSERT INTO app_deployments (id, app_id, service_id, environment_id, trigger_type, status, created_by, " +
+                            "created_at, updated_at) VALUES (?, ?, ?, ?, 'CONSOLE', 'QUEUED', ?, now(), now())",
+                    ).setParameter(1, IdGenerator.subResourceId(SubResourceType.DEPLOYMENT))
+                    .setParameter(2, app.id)
+                    .setParameter(3, service.id)
+                    .setParameter(4, environmentId)
+                    .setParameter(5, USER_ID)
+                    .executeUpdate()
+            }
+        }
+
+        @Test
         fun `서비스와 다른 앱을 가리키는 배포 기록은 저장할 수 없다`() {
             val app = saveApp()
             val other = saveApp()
@@ -94,6 +128,23 @@ class DeploymentPersistenceTest
             val id = IdGenerator.subResourceId(SubResourceType.DEPLOYMENT)
             return Deployment(id, app.id, service.id, environmentId, DeploymentTrigger.ARCHIVE, "$id.zip", USER_ID)
         }
+
+        private fun consoleDeploymentOf(
+            app: App,
+            service: AppService,
+            environmentId: String,
+            commitSha: String,
+        ): Deployment =
+            Deployment(
+                id = IdGenerator.subResourceId(SubResourceType.DEPLOYMENT),
+                appId = app.id,
+                serviceId = service.id,
+                environmentId = environmentId,
+                trigger = DeploymentTrigger.CONSOLE,
+                archiveKey = null,
+                createdBy = USER_ID,
+                commitSha = commitSha,
+            )
 
         private companion object {
             const val USER_ID = "user-a1b2c3d4e5f6"
