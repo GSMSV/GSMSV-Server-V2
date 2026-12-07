@@ -218,6 +218,9 @@ gsmsv:
     stream-check-interval: PT1S
     job-poll-interval: PT2S
     cleanup-cron: 0 30 18 * * *
+  lifecycle:
+    # 만료 스케줄러 주기. Contracts-V2 기능별 정책 8번은 분 단위로 돈다고 정한다 (ISO-8601 기간 형식)
+    poll-interval: PT1M
 
 management:
   endpoints:

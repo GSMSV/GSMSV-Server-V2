@@ -167,10 +167,7 @@ class ConsoleDeploymentServiceTest {
 
     @Test
     fun `만료로 정지된 앱은 409 APP_SUSPENDED이고 GitHub를 부르지 않는다`() {
-        App::class.java
-            .getDeclaredField("status")
-            .apply { isAccessible = true }
-            .set(app, "suspended")
+        app.suspend()
 
         val error = assertThrows<BusinessException> { service.deploy(app, githubService, production.id, null, USER_ID) }
 

@@ -48,6 +48,9 @@ enum class AuditEventType {
     /** 칸(서비스 × 환경)에 연결한 DB를 바꾸거나 연결을 끊었다 */
     APP_CELL_DATABASE_CONNECTION_CHANGE,
 
+    /** 만료 시각이 지나 SYSTEM이 자원을 정지했다. 만료 삭제는 각 자원의 삭제 동작(`vm_delete` 등)으로 남긴다 */
+    EXPIRY_SUSPEND,
+
     /** 칸의 비밀 변수를 넣거나 바꾸거나 지웠다. 이름과 동작만 남기고 값은 남기지 않는다 */
     APP_CELL_SECRET_VARIABLE_CHANGE,
     ;

@@ -11,9 +11,11 @@ import com.gsmsv.api.database.repository.DatabaseQuotaLock
 import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.global.authorization.Actor
 import com.gsmsv.api.global.authorization.Owner
+import com.gsmsv.api.global.authorization.SystemActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.lifecycle.SYSTEM_OPERATION_CREATOR
 import com.gsmsv.api.global.response.ConfirmationHeaders
 import com.gsmsv.api.notification.domain.NotificationCategory
 import com.gsmsv.api.notification.service.NotificationMessage
@@ -53,6 +55,23 @@ class DatabaseDeletionService(
         requestedBy: String,
     ): OperationAcceptedResponse<DatabaseOperationResource> {
         ConfirmationHeaders.requireName(confirmName, database.name)
+        return begin(actor, database, requestedBy)
+    }
+
+    /**
+     * 만료 유예가 끝난 DB를 지운다 (Contracts-V2 기능별 정책 8번). 사용자 삭제와 같은 작업이고 확인 헤더만 보지 않는다.
+     * [database]는 `SYSTEM`이 `Action.EXPIRE_DELETE`로 로더를 통과한 값이다
+     */
+    @Transactional
+    fun beginExpiryDeletion(database: Database) {
+        begin(SystemActor, database, SYSTEM_OPERATION_CREATOR)
+    }
+
+    private fun begin(
+        actor: Actor,
+        database: Database,
+        requestedBy: String,
+    ): OperationAcceptedResponse<DatabaseOperationResource> {
         // 전용형 서버 삭제는 2차다
         if (database.isolation == DatabaseIsolation.DEDICATED) throw BusinessException(ErrorCode.NOT_SUPPORTED_FOR_DEDICATED)
         // 만드는 중인 DB는 만들기가 끝난 뒤 다시 지워야 한다

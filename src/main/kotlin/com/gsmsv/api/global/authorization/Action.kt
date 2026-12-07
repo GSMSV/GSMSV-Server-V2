@@ -90,6 +90,13 @@ enum class Action(
 
     /** 감사 로그 조회 (11.18). 계약의 동작 이름은 `admin_audit_read`다 */
     VIEW_AUDIT_LOG(Grant.ADMIN_ONLY),
+
+    /**
+     * 만료 정지·만료 삭제 (Contracts-V2 기능별 정책 8번 "자원 수명 공통 처리"). `SYSTEM`이 스케줄러에서 하는 동작이라
+     * 사용자 동작(`power`, `delete`)과 나눴다. 팀 역할로는 할 수 없다
+     */
+    EXPIRE_SUSPEND(Grant.ADMIN_ONLY),
+    EXPIRE_DELETE(Grant.ADMIN_ONLY),
     ;
 
     /**

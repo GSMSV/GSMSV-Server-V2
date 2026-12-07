@@ -4,6 +4,7 @@ import com.gsmsv.api.database.domain.Database
 import com.gsmsv.api.database.domain.DatabaseIsolation
 import com.gsmsv.api.database.domain.DatabaseStatus
 import org.springframework.data.jpa.repository.JpaRepository
+import java.time.Instant
 
 /** id 조회는 [com.gsmsv.api.database.service.DatabaseResourceReader] 밖에서 부르지 않는다 (22번 규칙). */
 interface DatabaseRepository : JpaRepository<Database, String> {
@@ -33,5 +34,12 @@ interface DatabaseRepository : JpaRepository<Database, String> {
     fun findAllByOwnerTypeAndOwnerIdInAndDeletedAtIsNull(
         ownerType: Database.OwnerType,
         ownerIds: Collection<String>,
+    ): List<Database>
+
+    /** 만료 스케줄러가 처리할 DB를 고를 때만 쓴다. id로 찾는 길이 아니다 */
+    fun findAllByIsolationAndStatusInAndExpiresAtLessThanEqualAndDeletedAtIsNull(
+        isolation: DatabaseIsolation,
+        statuses: Collection<DatabaseStatus>,
+        dueBefore: Instant,
     ): List<Database>
 }

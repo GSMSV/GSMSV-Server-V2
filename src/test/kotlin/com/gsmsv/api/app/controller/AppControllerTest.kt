@@ -87,6 +87,16 @@ class AppControllerTest {
     }
 
     @Test
+    fun `앱 연장은 요청자와 GRN을 그대로 넘기고 상세 응답을 돌려준다`() {
+        val detail = mockk<CreateAppResponse>()
+        every { commandService.extend(UserActor(USER_ID), "grn:$TEAM_ID:$APP_ID") } returns detail
+
+        val response = controller.extendApp(user, Grn.parse("grn:$TEAM_ID:$APP_ID"))
+
+        assertEquals(detail, response)
+    }
+
+    @Test
     fun `앱 삭제는 확인 이름이 일치할 때 작업을 시작한다`() {
         val app = app(Owner.User(USER_ID))
         val operation = Operation("op-5r8t2y6w3kqm", OperationType.APP_DELETE, "grn:$USER_ID:$APP_ID", app.owner, USER_ID, Instant.now())

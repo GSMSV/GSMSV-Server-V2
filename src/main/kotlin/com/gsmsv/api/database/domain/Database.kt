@@ -2,6 +2,8 @@ package com.gsmsv.api.database.domain
 
 import com.gsmsv.api.global.authorization.OwnedResource
 import com.gsmsv.api.global.authorization.Owner
+import com.gsmsv.api.global.lifecycle.ExpiringResource
+import com.gsmsv.api.global.lifecycle.LifecycleStatus
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -42,13 +44,13 @@ class Database(
     val createdBy: String,
     initialExpiresAt: Instant,
     initialCreatedAt: Instant = Instant.now(),
-) : OwnedResource {
+) : ExpiringResource {
     init {
         require(isValidName(initialName)) { NAME_RULE_MESSAGE }
     }
 
     @Column(nullable = false)
-    final var name: String = initialName
+    final override var name: String = initialName
         private set
 
     @Enumerated(EnumType.STRING)
@@ -74,7 +76,7 @@ class Database(
         private set
 
     @Column(name = "expires_at", nullable = false)
-    final var expiresAt: Instant = initialExpiresAt
+    final override var expiresAt: Instant = initialExpiresAt
         private set
 
     @Column(name = "deleted_at")
@@ -114,7 +116,17 @@ class Database(
         status = DatabaseStatus.FAILED
     }
 
-    /** 만료 정지. 계정을 잠그고 데이터는 남긴다 */
+    override val lifecycleStatus: LifecycleStatus
+        get() =
+            when (status) {
+                DatabaseStatus.ACTIVE -> LifecycleStatus.ACTIVE
+                DatabaseStatus.SUSPENDED -> LifecycleStatus.SUSPENDED
+                DatabaseStatus.FAILED -> LifecycleStatus.FAILED
+                DatabaseStatus.DELETING -> LifecycleStatus.DELETING
+                DatabaseStatus.CREATING, DatabaseStatus.RESTORING, DatabaseStatus.DELETED -> LifecycleStatus.BUSY
+            }
+
+    /** 만료 정지. 상태만 바꾸고, 계정 잠금은 부르는 쪽이 한다. 데이터는 남긴다 */
     fun suspend() {
         check(status == DatabaseStatus.ACTIVE) { "사용 중인 DB만 정지할 수 있습니다." }
         status = DatabaseStatus.SUSPENDED

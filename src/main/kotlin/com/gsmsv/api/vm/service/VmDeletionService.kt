@@ -2,10 +2,13 @@ package com.gsmsv.api.vm.service
 
 import com.gsmsv.api.audit.domain.AuditEventType
 import com.gsmsv.api.audit.service.AuditRecorder
+import com.gsmsv.api.global.authorization.Actor
 import com.gsmsv.api.global.authorization.RequestActor
+import com.gsmsv.api.global.authorization.SystemActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.lifecycle.SYSTEM_OPERATION_CREATOR
 import com.gsmsv.api.global.response.ConfirmationHeaders
 import com.gsmsv.api.infra.network.NetworkInfraClient
 import com.gsmsv.api.infra.vm.VmInfraClient
@@ -62,13 +65,31 @@ class VmDeletionService(
         confirmName: String?,
     ): OperationAcceptedResponse<CreatedVmResource> {
         ConfirmationHeaders.requireName(confirmName, vm.name)
+        return begin(actor, vm, actor.userId)
+    }
+
+    /**
+     * 만료 유예가 끝난 VM을 지운다 (Contracts-V2 기능별 정책 8번). 사용자 삭제와 같은 작업이고 확인 헤더만 보지 않는다.
+     *
+     * @param vm `SYSTEM`이 `Action.EXPIRE_DELETE`로 로더를 통과한 VM
+     */
+    @Transactional
+    fun beginExpiryDeletion(vm: Vm) {
+        begin(SystemActor, vm, SYSTEM_OPERATION_CREATOR)
+    }
+
+    private fun begin(
+        actor: Actor,
+        vm: Vm,
+        createdBy: String,
+    ): OperationAcceptedResponse<CreatedVmResource> {
         if (vm.status == VmStatus.CREATING) throw BusinessException(ErrorCode.VM_NOT_READY)
         operationGuard.lock(vm)
         if (operationService.hasUnfinished(vm, VmRules.EXCLUSIVE_OPERATIONS)) throw BusinessException(ErrorCode.OPERATION_IN_PROGRESS)
 
         vm.startDeleting()
         vmRepository.saveAndFlush(vm)
-        val operation = operationService.register(OperationType.VM_DELETE, vm, actor.userId)
+        val operation = operationService.register(OperationType.VM_DELETE, vm, createdBy)
         val grn = GrnParser.format(vm.owner.id, vm.id)
         auditRecorder.record(actor, AuditEventType.VM_DELETE, grn, mapOf("operation_id" to operation.id))
         // 완료 처리가 같은 트랜잭션에서 `deleted`로 바꿀 수 있어 응답 상태는 미리 잡아 둔다 (계약: 항상 `deleting`)
