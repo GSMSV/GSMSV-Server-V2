@@ -20,6 +20,9 @@ class FakeGithubAppClient : GithubAppClient {
     private val organizationAdmins = ConcurrentHashMap<String, MutableSet<String>>()
     private val repositories = ConcurrentHashMap<String, List<GithubRepositoryInfo>>()
     private val branches = ConcurrentHashMap<String, List<GithubBranchInfo>>()
+
+    // 브랜치마다 최신 커밋부터 조상 순서로 둔 커밋 목록. 첫 값이 최신 커밋이다
+    private val branchCommits = ConcurrentHashMap<String, List<String>>()
     private val failure = AtomicReference<BusinessException?>(null)
 
     fun registerUser(
@@ -58,6 +61,15 @@ class FakeGithubAppClient : GithubAppClient {
         branches[branchKey(installationId, repo)] = items
     }
 
+    fun registerBranchCommits(
+        installationId: String,
+        repo: String,
+        branch: String,
+        commitsFromHead: List<String>,
+    ) {
+        branchCommits[branchCommitKey(installationId, repo, branch)] = commitsFromHead
+    }
+
     fun failWith(error: BusinessException?) {
         failure.set(error)
     }
@@ -68,6 +80,7 @@ class FakeGithubAppClient : GithubAppClient {
         organizationAdmins.clear()
         repositories.clear()
         branches.clear()
+        branchCommits.clear()
         failure.set(null)
     }
 
@@ -117,6 +130,25 @@ class FakeGithubAppClient : GithubAppClient {
             ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
     }
 
+    override fun findBranchHead(
+        installationId: String,
+        repo: String,
+        branch: String,
+    ): String? {
+        checkFailure()
+        return branchCommits[branchCommitKey(installationId, repo, branch)]?.firstOrNull()
+    }
+
+    override fun isCommitOnBranch(
+        installationId: String,
+        repo: String,
+        branch: String,
+        sha: String,
+    ): Boolean {
+        checkFailure()
+        return branchCommits[branchCommitKey(installationId, repo, branch)].orEmpty().contains(sha)
+    }
+
     private fun checkFailure() {
         failure.get()?.let { throw it }
     }
@@ -136,4 +168,10 @@ class FakeGithubAppClient : GithubAppClient {
         installationId: String,
         repo: String,
     ) = "$installationId:$repo"
+
+    private fun branchCommitKey(
+        installationId: String,
+        repo: String,
+        branch: String,
+    ) = "$installationId:$repo:$branch"
 }

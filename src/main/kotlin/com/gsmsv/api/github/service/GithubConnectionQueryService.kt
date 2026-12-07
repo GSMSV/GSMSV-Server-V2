@@ -74,11 +74,35 @@ class GithubConnectionQueryService(
         connectionId: String,
         owner: Owner,
         repo: String,
-    ): GithubRepositoryInfo {
+    ): GithubRepositoryInfo = githubAppClient.verifyRepository(loadConnectedInstallation(connectionId, owner), repo)
+
+    /** 배포할 커밋을 정할 때 쓴다 (app-deployment.yaml). 연결 확인은 [verifyForService]와 같고, 브랜치를 볼 수 없으면 null이다 */
+    @Transactional(readOnly = true)
+    fun findBranchHead(
+        connectionId: String,
+        owner: Owner,
+        repo: String,
+        branch: String,
+    ): String? = githubAppClient.findBranchHead(loadConnectedInstallation(connectionId, owner), repo, branch)
+
+    /** 고른 커밋이 연결한 저장소의 그 브랜치에 있는지 확인한다. 연결 확인은 [verifyForService]와 같다 */
+    @Transactional(readOnly = true)
+    fun isCommitOnBranch(
+        connectionId: String,
+        owner: Owner,
+        repo: String,
+        branch: String,
+        sha: String,
+    ): Boolean = githubAppClient.isCommitOnBranch(loadConnectedInstallation(connectionId, owner), repo, branch, sha)
+
+    private fun loadConnectedInstallation(
+        connectionId: String,
+        owner: Owner,
+    ): String {
         IdParser.requireGithubConnectionId(connectionId)
         val connection = repository.findById(connectionId).orElse(null) ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
         if (connection.owner != owner) throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
-        return githubAppClient.verifyRepository(requireConnectedInstallation(connection), repo)
+        return requireConnectedInstallation(connection)
     }
 
     /** `connected`가 아니면 409 CONFLICT (app-service.yaml의 "연결이 connected가 아니면 CONFLICT" 선례와 같다) */
