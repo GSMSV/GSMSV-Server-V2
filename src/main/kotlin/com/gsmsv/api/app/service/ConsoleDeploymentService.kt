@@ -19,7 +19,8 @@ import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.dto.OperationAcceptedResponse
 import com.gsmsv.api.operation.service.OperationService
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 
 /**
  * 8.19 콘솔에서 배포 (Contracts-V2 `openapi/app-deployment.yaml`).
@@ -33,12 +34,16 @@ class ConsoleDeploymentService(
     private val deploymentRepository: DeploymentRepository,
     private val operationService: OperationService,
     private val githubConnectionQueryService: GithubConnectionQueryService,
+    transactionManager: PlatformTransactionManager,
 ) {
+    private val saveTransaction = TransactionTemplate(transactionManager)
+
     /**
      * [app]과 [service]는 하위 자원 로더가 돌려준 값이어야 한다. 환경은 같은 앱 소속인지 여기서 확인한다.
-     * 같은 칸에 끝나지 않은 배포가 있어도 새 배포를 queued로 더하고 앞의 배포를 취소하지 않는다 (차례대로 처리한다)
+     * 같은 칸에 끝나지 않은 배포가 있어도 새 배포를 queued로 더하고 앞의 배포를 취소하지 않는다 (차례대로 처리한다).
+     *
+     * GitHub 호출을 기다리는 동안 DB 커넥션을 잡지 않도록, 커밋을 정한 뒤 기록 저장과 작업 등록만 한 트랜잭션으로 묶는다
      */
-    @Transactional
     fun deploy(
         app: App,
         service: AppService,
@@ -66,9 +71,13 @@ class ConsoleDeploymentService(
                     throw BusinessException(ErrorCode.CONFLICT, message = "압축 파일 서비스는 압축 파일을 올려 배포해야 합니다.")
                 }
             }
-        val saved = deploymentRepository.save(deployment)
-        val operation = operationService.register(OperationType.DEPLOYMENT_CREATE, app, saved, createdBy)
-        return OperationAcceptedResponse.of(operation, DeploymentOperationResource.from(saved))
+        return requireNotNull(
+            saveTransaction.execute {
+                val saved = deploymentRepository.save(deployment)
+                val operation = operationService.register(OperationType.DEPLOYMENT_CREATE, app, saved, createdBy)
+                OperationAcceptedResponse.of(operation, DeploymentOperationResource.from(saved))
+            },
+        )
     }
 
     /** 고른 커밋이 없으면 환경 브랜치 최신 커밋을 쓴다. 고른 커밋은 그 브랜치에 있어야 한다 (다른 저장소·브랜치의 커밋을 빌드하지 않게) */

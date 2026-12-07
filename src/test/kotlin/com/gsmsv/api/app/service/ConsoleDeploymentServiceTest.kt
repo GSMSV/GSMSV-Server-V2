@@ -23,11 +23,13 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.transaction.PlatformTransactionManager
 import java.time.Instant
 
 class ConsoleDeploymentServiceTest {
@@ -35,7 +37,9 @@ class ConsoleDeploymentServiceTest {
     private val deploymentRepository = mockk<DeploymentRepository>()
     private val operationService = mockk<OperationService>()
     private val githubConnectionQueryService = mockk<GithubConnectionQueryService>()
-    private val service = ConsoleDeploymentService(cellQueryService, deploymentRepository, operationService, githubConnectionQueryService)
+    private val transactionManager = mockk<PlatformTransactionManager>(relaxed = true)
+    private val service =
+        ConsoleDeploymentService(cellQueryService, deploymentRepository, operationService, githubConnectionQueryService, transactionManager)
 
     private val app = App(APP_ID, "앱", Owner.User(USER_ID), USER_ID, Instant.parse("2027-01-01T00:00:00Z"))
     private val production = app.environments.single().apply { changeBranch("main") }
@@ -95,6 +99,24 @@ class ConsoleDeploymentServiceTest {
         assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
         assertEquals("commit", fieldOf(error))
         verify(exactly = 0) { deploymentRepository.save(any()) }
+    }
+
+    @Test
+    fun `GitHub 호출은 저장 트랜잭션 밖에서 하고 저장과 작업 등록만 한 트랜잭션으로 묶는다`() {
+        every { githubConnectionQueryService.findBranchHead(CONNECTION_ID, app.owner, REPO, "main") } answers {
+            verify(exactly = 0) { transactionManager.getTransaction(any()) }
+            HEAD_SHA
+        }
+
+        service.deploy(app, githubService, production.id, null, USER_ID)
+
+        verifyOrder {
+            githubConnectionQueryService.findBranchHead(CONNECTION_ID, app.owner, REPO, "main")
+            transactionManager.getTransaction(any())
+            deploymentRepository.save(any())
+            operationService.register(OperationType.DEPLOYMENT_CREATE, app, any<Deployment>(), USER_ID)
+            transactionManager.commit(any())
+        }
     }
 
     @Test
