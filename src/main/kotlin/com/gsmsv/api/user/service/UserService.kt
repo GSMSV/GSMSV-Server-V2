@@ -41,6 +41,16 @@ class UserService(
             .findAllById(userIds)
             .associate { user -> user.id to UserSummary(user.id, user.name, user.email) }
 
+    /** 탈퇴한 사용자는 빼고 이름만 준다. 목록 한 장의 사용자를 한 번에 찾는 데 쓴다 */
+    @Transactional(readOnly = true)
+    fun findActiveNamesByIds(userIds: Collection<String>): Map<String, String> {
+        if (userIds.isEmpty()) return emptyMap()
+        return userRepository
+            .findAllById(userIds)
+            .filter { it.deletedAt == null }
+            .associate { it.id to it.name }
+    }
+
     @Transactional
     fun findOrCreateFromDataGsm(
         dataGsmId: String,
