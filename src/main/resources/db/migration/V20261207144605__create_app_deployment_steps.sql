@@ -12,7 +12,8 @@ CREATE TABLE app_deployment_steps
     PRIMARY KEY (deployment_id, name)
 );
 
--- 이미 있는 기록에도 단계를 채운다. 지금까지의 배포는 모두 콘솔에서 시작했고(CI·승인 없음), 이미지 배포는 빌드하지 않는다
+-- 이미 있는 기록에도 단계를 채운다. 지금까지의 트리거는 압축 파일(ARCHIVE)·콘솔(CONSOLE)뿐이라 CI·승인이 없고,
+-- 이미지 배포는 빌드하지 않는다. 빌드 러너가 아직 없어 기존 기록의 상태는 모두 QUEUED이므로 나머지 단계는 PENDING이다
 INSERT INTO app_deployment_steps (deployment_id, name, status)
 SELECT d.id,
        s.name,
