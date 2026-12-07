@@ -73,6 +73,31 @@ class OperationServiceTest {
     }
 
     @Test
+    fun `로컬 삭제 작업을 실패로 마무리하면 오류를 남긴다`() {
+        val operation = Operation(OPERATION_ID, OperationType.DATABASE_DELETE, "grn:$TEAM:db-k3m9x2p7q4ta", Owner.Team(TEAM), ME, now)
+        every { repository.findById(OPERATION_ID) } returns Optional.of(operation)
+        val error = OperationError("OPERATION_FAILED", "DB를 삭제하지 못했습니다.", retryable = true)
+
+        service.failLocal(OPERATION_ID, error)
+
+        assertEquals(OperationStatus.FAILED, operation.status)
+        assertEquals(error, operation.error)
+        assertEquals(now, operation.finishedAt)
+    }
+
+    @Test
+    fun `Infra 작업과 로컬 삭제가 아닌 작업은 로컬 실패로 끝낼 수 없다`() {
+        stored()
+
+        assertFailsWith<IllegalStateException> {
+            service.failLocal(
+                OPERATION_ID,
+                OperationError("OPERATION_FAILED", "실패", retryable = true),
+            )
+        }
+    }
+
+    @Test
     fun `끝나지 않은 작업은 대상 자원의 GRN과 종류로 찾는다`() {
         val types = setOf(OperationType.VM_POWER, OperationType.VM_DELETE)
         every { repository.existsByTargetGrnAndTypeInAndFinishedAtIsNull("grn:$TEAM:vm-k3m9x2p7q4ta", types) } returns true

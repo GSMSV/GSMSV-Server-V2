@@ -122,6 +122,17 @@ class OperationService(
         report(operation, OperationStatus.SUCCEEDED, OperationStage.RUNNING, 0, null)
     }
 
+    /** 로컬 삭제 작업을 실패로 마무리한다. 대상을 찾지 못했거나 한도 시간 동안 끝내지 못했을 때 쓴다 (#231) */
+    @Transactional
+    fun failLocal(
+        operationId: String,
+        error: OperationError,
+    ) {
+        val operation = find(operationId)
+        check(operation.type in LOCAL_TYPES && operation.jobId == null) { "로컬 삭제 작업이 아닙니다." }
+        report(operation, OperationStatus.FAILED, OperationStage.RUNNING, 0, error)
+    }
+
     /**
      * Infra 작업 상태를 operation에 옮겨 적는다. 바뀐 것이 없거나 이미 끝난 operation이면 아무 일도 하지 않는다.
      * 끝난 상태가 되면 [OperationCompletionHandler]를 부른다.

@@ -85,6 +85,19 @@ class DatabaseTest {
     }
 
     @Test
+    fun `삭제 중인 DB는 다시 삭제를 시작할 수 있고 삭제된 DB는 시작할 수 없다`() {
+        val database = newDatabase().apply { markActive() }
+        database.startDeleting()
+
+        assertEquals(true, database.canStartDeleting)
+        database.startDeleting()
+        database.markDeleted(Instant.parse("2026-11-20T00:00:00Z"))
+
+        assertEquals(false, database.canStartDeleting)
+        assertFailsWith<IllegalStateException> { database.startDeleting() }
+    }
+
+    @Test
     fun `삭제를 시작하지 않은 DB에는 삭제 표시가 없다`() {
         assertNull(newDatabase().deletedAt)
     }
