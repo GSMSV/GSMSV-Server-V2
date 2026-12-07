@@ -1,6 +1,7 @@
 package com.gsmsv.api.operation.service
 
 import com.gsmsv.api.global.authorization.OwnedResource
+import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.SubResource
 import com.gsmsv.api.global.grn.GrnParser
 import com.gsmsv.api.global.grn.IdGenerator
@@ -51,6 +52,23 @@ class OperationService(
     }
 
     @Transactional
+    fun registerTeamDissolution(
+        teamId: String,
+        createdBy: String,
+    ): Operation =
+        operationRepository.save(
+            Operation(
+                id = IdGenerator.operationId(),
+                type = OperationType.TEAM_DISSOLVE,
+                targetGrn = null,
+                targetOwner = Owner.Team(teamId),
+                createdBy = createdBy,
+                initialCreatedAt = clock.instant(),
+                targetId = teamId,
+            ),
+        )
+
+    @Transactional
     fun attachJob(
         operationId: String,
         jobId: String,
@@ -78,6 +96,12 @@ class OperationService(
         check(operation.jobId == null) { "Infra 작업이 붙은 operation입니다." }
         val status = if (error == null) OperationStatus.SUCCEEDED else OperationStatus.FAILED
         report(operation, status, OperationStage.RUNNING, 0, error)
+    }
+
+    /** 이 서버가 Infra 작업 없이 처리하는 작업을 시작한다 */
+    @Transactional
+    fun startWithoutJob(operationId: String) {
+        startLocal(operationId)
     }
 
     /** 이 서버가 직접 하는 작업을 시작한다. 이미 시작했거나 끝난 작업이면 아무 일도 하지 않는다 */

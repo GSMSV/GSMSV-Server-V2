@@ -104,10 +104,10 @@ class DatabaseRestorePoller(
 
     // 요청 밖의 내부 작업이라 SYSTEM으로 같은 로더를 지난다. operation 대상은 `{DB GRN}/{backup id}`다
     private fun loadDatabase(operation: Operation): Database =
-        loader.load(SystemActor, GrnParser.parseSubResource(operation.targetGrn).parentGrn, Action.RESTORE_BACKUP, reader)
+        loader.load(SystemActor, GrnParser.parseSubResource(requireNotNull(operation.targetGrn)).parentGrn, Action.RESTORE_BACKUP, reader)
 
     private fun loadBackup(operation: Operation): DatabaseBackup =
-        subResourceLoader.load(SystemActor, operation.targetGrn, Action.RESTORE_BACKUP, reader, backupReader).child
+        subResourceLoader.load(SystemActor, requireNotNull(operation.targetGrn), Action.RESTORE_BACKUP, reader, backupReader).child
 
     private fun <T> inStep(block: () -> T): T = checkNotNull(stepTransaction.execute { block() })
 

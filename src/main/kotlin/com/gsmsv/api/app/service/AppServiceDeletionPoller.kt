@@ -44,7 +44,13 @@ class AppServiceDeletionPoller(
                     try {
                         itemTransaction.executeWithoutResult {
                             val loaded =
-                                subResourceLoader.load(SystemActor, operation.targetGrn, Action.DELETE, appReader, serviceReader)
+                                subResourceLoader.load(
+                                    SystemActor,
+                                    requireNotNull(operation.targetGrn),
+                                    Action.DELETE,
+                                    appReader,
+                                    serviceReader,
+                                )
                             appServiceCommandService.finishDeletion(loaded.child)
                             operationService.completeLocal(operation.id)
                         }

@@ -48,6 +48,8 @@ interface SubResourceReader<C : SubResource> {
 interface OperationRecord {
     val id: String
     val targetOwner: Owner
+    val adminOnly: Boolean
+        get() = false
 }
 
 /** operation 조회 포트. 작업 로더 밖에서는 부르지 않는다. 보관 기간이 지난 기록은 돌려주지 않는다. */

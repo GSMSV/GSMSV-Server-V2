@@ -18,6 +18,8 @@ interface OperationRepository : JpaRepository<Operation, String> {
 
     fun findAllByTypeAndFinishedAtIsNullAndJobIdIsNull(type: OperationType): List<Operation>
 
+    fun findAllByTypeAndFinishedAtIsNull(type: OperationType): List<Operation>
+
     fun existsByTargetGrnAndTypeInAndFinishedAtIsNull(
         targetGrn: String,
         types: Collection<OperationType>,

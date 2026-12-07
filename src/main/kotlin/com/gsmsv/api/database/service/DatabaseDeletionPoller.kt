@@ -1,4 +1,4 @@
-package com.gsmsv.api.database.service
+﻿package com.gsmsv.api.database.service
 
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
@@ -47,7 +47,7 @@ class DatabaseDeletionPoller(
                     try {
                         itemTransaction.executeWithoutResult {
                             // 요청 밖의 내부 작업이라 SYSTEM으로 같은 로더를 지난다
-                            val database = loader.load(SystemActor, operation.targetGrn, Action.DELETE, reader)
+                            val database = loader.load(SystemActor, requireNotNull(operation.targetGrn), Action.DELETE, reader)
                             deletionService.finishDeletion(database)
                             operationService.completeLocal(operation.id)
                         }

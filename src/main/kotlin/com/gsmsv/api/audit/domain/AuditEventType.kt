@@ -29,6 +29,8 @@ enum class AuditEventType {
     USER_CONNECTION_CREATE,
     USER_CONNECTION_DELETE,
     VM_DELETE,
+    TEAM_DISSOLUTION_REQUESTED,
+    TEAM_DISSOLUTION_APPROVED,
 
     /** 관리자가 팀 신청을 승인하거나 거절했다 */
     TEAM_APPROVED,
