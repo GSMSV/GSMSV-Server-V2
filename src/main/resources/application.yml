@@ -154,6 +154,14 @@ gsmsv:
       custom-port-max: ${PORT_FORWARD_CUSTOM_PORT_MAX:49999}
       # VM 1대의 커스텀 포트 개수 한도 (Contracts-V2 openapi/network.yaml 5.7)
       custom-limit: 30
+      defaults:
+        # (미정) 기본 포트(SSH·HTTP·SVC)의 외부 포트 규칙(Contracts-V2 23번 4.12)이 정해질 때까지 이 범위에서 빈 번호를 고른다. 기본값은 개발용 임시 값이다
+        external-port-min: ${PORT_FORWARD_DEFAULT_PORT_MIN:20000}
+        external-port-max: ${PORT_FORWARD_DEFAULT_PORT_MAX:29999}
+        # (미정) 기본 포트의 내부 포트는 계약에 없다
+        ssh-internal-port: 22
+        http-internal-port: 80
+        svc-internal-port: 8080
     https:
       # 사용자 서브도메인 뒤에 붙는 기본 도메인. 운영 값은 환경 변수로 넣는다
       base-domain: ${HTTPS_BASE_DOMAIN:localhost}

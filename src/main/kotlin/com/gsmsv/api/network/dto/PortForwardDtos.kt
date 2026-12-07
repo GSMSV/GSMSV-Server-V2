@@ -51,3 +51,15 @@ data class CreatePortForwardResponse(
     val protocol: String,
     val syncStatus: String,
 )
+
+/** 5.9 응답. [restored]는 다시 만든 기본 포트 개수다 (빠진 게 없으면 0) */
+data class RestoreDefaultsResponse(
+    val restored: Int,
+    val items: List<RestoredPortForward>,
+)
+
+data class RestoredPortForward(
+    val id: String,
+    val kind: String,
+    val externalPort: Int,
+)
