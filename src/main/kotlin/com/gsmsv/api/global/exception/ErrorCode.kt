@@ -22,9 +22,11 @@ enum class ErrorCode(
     GITHUB_WEBHOOK_SIGNATURE_INVALID(HttpStatus.UNAUTHORIZED, "GitHub webhook 서명을 확인하지 못했습니다."),
     GITHUB_WEBHOOK_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "GitHub webhook 설정을 사용할 수 없습니다."),
     REGISTRY_AUTH_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "비공개 레지스트리 인증 정보 저장을 사용할 수 없습니다."),
+    APP_SECRET_VARIABLE_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "비밀 변수 저장을 사용할 수 없습니다."),
     ALREADY_LINKED(HttpStatus.CONFLICT, "이미 다른 계정에 연결된 외부 계정입니다."),
     CONNECTION_EXISTS(HttpStatus.CONFLICT, "이미 연결된 계정입니다."),
     CONFIRMATION_MISMATCH(HttpStatus.BAD_REQUEST, "확인 값이 대상과 다릅니다."),
+    RESERVED_NAME(HttpStatus.BAD_REQUEST, "GSMSV가 쓰는 이름이라 쓸 수 없습니다."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "이 동작을 할 권한이 없습니다."),
     ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 이름입니다."),
@@ -52,6 +54,7 @@ enum class ErrorCode(
     // 같은 code는 상태도 하나다. 네트워크 명세(network.yaml)는 개수 한도 초과를 422, 앱 명세(app.yaml)는 409로 정했다
     QUOTA_EXCEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "개수 한도를 초과했습니다."),
     APP_QUOTA_EXCEEDED(HttpStatus.CONFLICT, "앱 개수 한도를 초과했습니다."),
+    APP_SUSPENDED(HttpStatus.CONFLICT, "만료로 정지된 앱입니다. 사용 기간을 연장한 뒤 다시 시도해 주세요."),
     WRITE_LOCKED_OWNER(HttpStatus.UNPROCESSABLE_CONTENT, "용량을 넘어 쓰기가 막힌 상태라 새 DB를 만들 수 없습니다."),
     IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT, "같은 Idempotency-Key로 다른 요청을 보냈습니다."),
 

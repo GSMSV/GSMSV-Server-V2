@@ -10,6 +10,7 @@ import jakarta.persistence.ManyToOne
 import jakarta.persistence.MapsId
 import jakarta.persistence.Table
 import java.io.Serializable
+import java.time.Instant
 
 @Embeddable
 data class AppCellId(
@@ -65,6 +66,11 @@ class AppCell(
     final var databaseId: String? = initialDatabaseId
         private set
 
+    /** 마지막으로 빌드 없는 재시작을 요청한 시각. 러너가 없는 1차는 요청만 남긴다 (app-variable.yaml "재시작") */
+    @Column(name = "restart_requested_at")
+    final var restartRequestedAt: Instant? = null
+        private set
+
     init {
         require(id == AppCellId(service.id, environment.id)) { "칸의 서비스·환경 id가 다릅니다." }
         require(service.parentId == environment.parentId && appId == service.parentId) { "서비스와 환경의 앱이 다릅니다." }
@@ -100,6 +106,10 @@ class AppCell(
 
     fun connectDatabase(databaseId: String?) {
         this.databaseId = databaseId
+    }
+
+    fun requestRestart(at: Instant) {
+        restartRequestedAt = at
     }
 
     private fun validateSubdomain(subdomain: String?) {

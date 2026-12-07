@@ -34,6 +34,10 @@ class Deployment(
     val archiveKey: String?,
     @Column(name = "created_by", nullable = false, updatable = false, length = 17)
     val createdBy: String,
+    @Column(name = "commit_sha", updatable = false, length = 40)
+    val commitSha: String? = null,
+    @Column(updatable = false, columnDefinition = "text")
+    val image: String? = null,
     initialCreatedAt: Instant = Instant.now(),
 ) : SubResource {
     @Enumerated(EnumType.STRING)
@@ -53,6 +57,9 @@ class Deployment(
 
     init {
         require(trigger != DeploymentTrigger.ARCHIVE || archiveKey != null) { "압축 파일 배포에는 저장한 파일 키가 필요합니다." }
+        require(trigger != DeploymentTrigger.CONSOLE || (commitSha == null) != (image == null)) {
+            "콘솔 배포에는 커밋과 이미지 중 하나만 있어야 합니다."
+        }
     }
 
     @PreUpdate
@@ -65,6 +72,7 @@ enum class DeploymentTrigger(
     val value: String,
 ) {
     ARCHIVE("archive"),
+    CONSOLE("console"),
 }
 
 /** 1차 서버 구현은 빌드 러너가 없어 항상 [QUEUED]다. 나머지 값은 러너가 생기면 쓴다 */

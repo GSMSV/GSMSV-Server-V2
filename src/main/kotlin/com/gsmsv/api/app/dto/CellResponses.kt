@@ -2,13 +2,19 @@ package com.gsmsv.api.app.dto
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped
 import com.gsmsv.api.app.domain.AppCell
+import com.gsmsv.api.app.domain.AppVariable
 import com.gsmsv.api.global.json.Patchable
 
 data class VariableResponse(
     val name: String,
     val secret: Boolean,
     val value: String?,
-)
+) {
+    companion object {
+        /** 비밀 변수의 값은 누구에게도 다시 보여 주지 않는다 (app-cell.yaml `VariableView`) */
+        fun from(variable: AppVariable) = VariableResponse(variable.name, variable.secret, if (variable.secret) null else variable.value)
+    }
+}
 
 data class DatabaseRefResponse(
     val grn: String,
@@ -31,11 +37,12 @@ data class CellDetailResponse(
     val permissions: Map<String, Boolean>,
 ) {
     companion object {
-        /** 칸 실행 상태·배포 기록·변수는 배포 러너·변수 API가 없는 1차에는 항상 같은 값이다 (app-cell.yaml) */
+        /** 칸 실행 상태·배포 기록은 배포 러너가 없는 1차에는 항상 같은 값이다 (app-cell.yaml) */
         fun from(
             cell: AppCell,
             url: String?,
             databaseGrn: String?,
+            variables: List<AppVariable>,
             permissions: Map<String, Boolean>,
         ) = CellDetailResponse(
             serviceId = cell.service.id,
@@ -48,7 +55,7 @@ data class CellDetailResponse(
             alwaysOn = cell.alwaysOn,
             runInNonProduction = cell.runInNonProduction,
             database = databaseGrn?.let { DatabaseRefResponse(it) },
-            variables = emptyList(),
+            variables = variables.map(VariableResponse::from),
             currentDeployment = null,
             restartCount = 0,
             permissions = permissions,
