@@ -2,6 +2,7 @@ package com.gsmsv.api.app.domain
 
 import com.gsmsv.api.global.authorization.Owner
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -38,14 +39,34 @@ class AppEnvironmentModelTest {
                 app,
                 "staging",
                 kind = AppEnvironmentKind.STANDARD,
-                branch = "develop",
-                autoDeploy = false,
-                waitForCi = true,
+                initialBranch = "develop",
+                initialAutoDeploy = false,
+                initialWaitForCi = true,
             )
 
         assertEquals("develop", environment.branch)
         assertFalse(environment.autoDeploy)
         assertTrue(environment.waitForCi)
+    }
+
+    @Test
+    fun `mutator로 브랜치·자동 재배포·CI 기다리기를 바꿀 수 있다`() {
+        val environment = AppEnvironment("env-7qz3m8k2", app, "production")
+
+        environment.changeBranch("develop")
+        environment.changeAutoDeploy(false)
+        environment.changeWaitForCi(true)
+
+        assertEquals("develop", environment.branch)
+        assertFalse(environment.autoDeploy)
+        assertTrue(environment.waitForCi)
+    }
+
+    @Test
+    fun `공백뿐인 브랜치는 거절한다`() {
+        val environment = AppEnvironment("env-7qz3m8k2", app, "production")
+
+        assertThrows<IllegalArgumentException> { environment.changeBranch("  ") }
     }
 
     private companion object {

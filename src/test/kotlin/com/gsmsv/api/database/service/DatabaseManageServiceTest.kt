@@ -162,6 +162,28 @@ class DatabaseManageServiceTest {
         assertEquals(ErrorCode.NOT_SUPPORTED_FOR_DEDICATED, error.errorCode)
     }
 
+    @Test
+    fun `GRN으로 찾은 DB의 소유자가 같으면 돌려준다`() {
+        val database = activeDatabase()
+        every { repository.findByIdAndDeletedAtIsNull(DB_ID) } returns database
+
+        val found = service().findForOwner("grn:$ME:$DB_ID", Owner.User(ME))
+
+        assertEquals(database, found)
+    }
+
+    @Test
+    fun `GRN으로 찾은 DB의 소유자가 다르거나 없으면 404다`() {
+        every { repository.findByIdAndDeletedAtIsNull(DB_ID) } returns activeDatabase()
+
+        val otherOwner = assertFailsWith<BusinessException> { service().findForOwner("grn:$ME:$DB_ID", Owner.Team(TEAM_ID)) }
+        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, otherOwner.errorCode)
+
+        every { repository.findByIdAndDeletedAtIsNull(DB_ID) } returns null
+        val notFound = assertFailsWith<BusinessException> { service().findForOwner("grn:$ME:$DB_ID", Owner.User(ME)) }
+        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, notFound.errorCode)
+    }
+
     private fun service(provisionerAvailable: Boolean = true) =
         DatabaseManageService(repository, provide<SharedDatabaseProvisioner>(if (provisionerAvailable) provisioner else null), clock)
 
@@ -175,6 +197,7 @@ class DatabaseManageServiceTest {
 
     private companion object {
         const val ME = "user-a1b2c3d4e5f6"
+        const val TEAM_ID = "team-4p8w2k9m1xza"
         const val DB_ID = "db-k3m9x2p7q4ta"
         const val PASSWORD = "Abcdefghijklmnopqrstuvwx1234"
         const val DAY = 24L * 3600

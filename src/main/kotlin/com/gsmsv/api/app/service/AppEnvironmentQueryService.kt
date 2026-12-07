@@ -1,9 +1,7 @@
 package com.gsmsv.api.app.service
 
 import com.gsmsv.api.app.domain.App
-import com.gsmsv.api.app.domain.AppCell
 import com.gsmsv.api.app.domain.AppEnvironment
-import com.gsmsv.api.app.domain.AppServiceType
 import com.gsmsv.api.app.dto.EnvironmentCellResponse
 import com.gsmsv.api.app.dto.EnvironmentDetailResponse
 import com.gsmsv.api.app.dto.EnvironmentSummaryResponse
@@ -52,13 +50,7 @@ class AppEnvironmentQueryService(
             cellRepository
                 .findAllByEnvironmentId(environment.id)
                 .sortedBy { it.service.createdAt }
-                .map {
-                    EnvironmentCellResponse(
-                        it.service.id,
-                        AppCell.DEFAULT_MEMORY_MIB.toInt(),
-                        it.service.type == AppServiceType.WORKER,
-                    )
-                }
+                .map { EnvironmentCellResponse(it.service.id, it.memoryMb, it.alwaysOn) }
         val permissions = permissionsResolver.resolve(actor, app, ENVIRONMENT_ACTIONS).toMutableMap()
         if (!environment.canDelete) permissions[Action.DELETE.permissionKey] = false
         return EnvironmentDetailResponse.from(environment, cells, permissions)
