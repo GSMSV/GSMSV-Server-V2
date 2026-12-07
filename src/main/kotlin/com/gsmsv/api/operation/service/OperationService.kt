@@ -98,10 +98,17 @@ class OperationService(
         report(operation, status, OperationStage.RUNNING, 0, error)
     }
 
+    /** 이 서버가 Infra 작업 없이 처리하는 작업을 시작한다 */
     @Transactional
     fun startWithoutJob(operationId: String) {
+        startLocal(operationId)
+    }
+
+    /** 이 서버가 직접 하는 작업을 시작한다. 이미 시작했거나 끝난 작업이면 아무 일도 하지 않는다 */
+    @Transactional
+    fun startLocal(operationId: String) {
         val operation = find(operationId)
-        check(operation.jobId == null) { "Infra 작업이 연결된 operation입니다." }
+        check(operation.jobId == null) { "Infra 작업이 붙은 operation입니다." }
         report(operation, OperationStatus.RUNNING, OperationStage.RUNNING, 0, null)
     }
 
@@ -198,7 +205,7 @@ class OperationService(
 
     private companion object {
         // Infra 작업 없이 이 서버가 직접 하는 작업
-        val LOCAL_TYPES = setOf(OperationType.APP_DELETE, OperationType.DATABASE_DELETE)
+        val LOCAL_TYPES = setOf(OperationType.APP_DELETE, OperationType.DATABASE_DELETE, OperationType.SERVICE_DELETE)
 
         val RETRYABLE_FAILURE = OperationError("OPERATION_FAILED", "작업을 마치지 못했습니다. 잠시 뒤 다시 시도해 주세요.", retryable = true)
         val PERMANENT_FAILURE = OperationError("OPERATION_FAILED", "작업을 마치지 못했습니다. 관리자에게 문의해 주세요.", retryable = false)

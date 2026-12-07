@@ -235,6 +235,7 @@ com.gsmsv.api
 - 자원 응답의 `permissions`는 `PermissionsResolver`로 만든다. 로더와 같은 규칙표를 쓴다
 - 목록 조회는 같은 규칙표를 쓰는 `listVisible(user)`만 쓴다
 - 서비스 자원 repository의 id 조회는 로더와 `listVisible` 밖에서 호출하지 않는다
+  - 예외: operation 폴러·완료 처리기(`OperationCompletionHandler`)는 사용자 요청 경로가 아니다. 등록할 때 로더가 권한 판단을 이미 했으므로, operation에 저장된 대상 GRN을 `SystemActor`로 같은 로더에 넘겨 자원을 다시 읽는다. 요청에서 받은 엔티티를 작업에 넘겨 `save`하지 않는다 (재시작·커밋 실패 때 DB와 어긋난다)
 - service는 id가 아니라 **로더가 돌려준 자원 객체**를 받는다
 - controller·service에서 소유자·역할을 직접 비교하지 않는다. 팀 멤버십은 캐시하지 않는다
 - 코드에서는 `Grant`가 규칙표의 범위이고, `Action`마다 `Grant` 하나를 붙인다. "본인"이 필요한 동작은 `TeamLoader`에 대상 사용자 id를 넘긴다

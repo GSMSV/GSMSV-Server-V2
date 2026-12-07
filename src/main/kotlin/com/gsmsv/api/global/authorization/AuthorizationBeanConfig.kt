@@ -33,6 +33,12 @@ class AuthorizationBeanConfig {
     ) = OperationLoader(policy, auditLogger)
 
     @Bean
+    fun githubConnectionLoader(
+        policy: AuthorizationPolicy,
+        auditLogger: AuthorizationAuditLogger,
+    ) = GithubConnectionLoader(policy, auditLogger)
+
+    @Bean
     fun platformLoader(
         policy: AuthorizationPolicy,
         auditLogger: AuthorizationAuditLogger,

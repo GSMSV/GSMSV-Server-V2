@@ -1,6 +1,7 @@
 package com.gsmsv.api.app.service
 
 import com.gsmsv.api.app.domain.AppOwnerType
+import com.gsmsv.api.app.repository.AppCellRepository
 import com.gsmsv.api.app.repository.AppRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -9,32 +10,31 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class AppQuotaService(
     private val appRepository: AppRepository,
+    private val cellRepository: AppCellRepository,
 ) {
-    /**
-     * 앱 개수는 삭제가 끝날 때까지 센다 (Contracts-V2 `policies/quota.md` 1장).
-     *
-     * **(미정)** 서비스 칸(메모리·상시 실행)은 아직 없어서 메모리 합계와 상시 실행 칸 수는 0이다.
-     */
+    /** 앱 개수·칸 메모리·상시 실행 칸은 삭제가 끝날 때까지 센다 (Contracts-V2 `policies/quota.md` 1장). */
     @Transactional(readOnly = true)
     fun personalUsage(userId: String): AppQuotaUsage =
-        AppQuotaUsage(
-            countUsed = appRepository.countByOwnerTypeAndOwnerId(AppOwnerType.USER, userId),
-            countLimit = AppQuota.PERSONAL_COUNT,
-            memoryUsedMib = 0,
-            memoryLimitMib = AppQuota.PERSONAL_MEMORY_MIB,
-            alwaysOnUsed = 0,
-            alwaysOnLimit = AppQuota.PERSONAL_ALWAYS_ON,
-        )
+        usage(AppOwnerType.USER, userId, AppQuota.PERSONAL_COUNT, AppQuota.PERSONAL_MEMORY_MIB, AppQuota.PERSONAL_ALWAYS_ON)
 
     @Transactional(readOnly = true)
     fun teamUsage(teamId: String): AppQuotaUsage =
+        usage(AppOwnerType.TEAM, teamId, AppQuota.TEAM_COUNT, AppQuota.TEAM_MEMORY_MIB, AppQuota.TEAM_ALWAYS_ON)
+
+    private fun usage(
+        ownerType: AppOwnerType,
+        ownerId: String,
+        countLimit: Long,
+        memoryLimitMib: Long,
+        alwaysOnLimit: Long,
+    ): AppQuotaUsage =
         AppQuotaUsage(
-            countUsed = appRepository.countByOwnerTypeAndOwnerId(AppOwnerType.TEAM, teamId),
-            countLimit = AppQuota.TEAM_COUNT,
-            memoryUsedMib = 0,
-            memoryLimitMib = AppQuota.TEAM_MEMORY_MIB,
-            alwaysOnUsed = 0,
-            alwaysOnLimit = AppQuota.TEAM_ALWAYS_ON,
+            countUsed = appRepository.countByOwnerTypeAndOwnerId(ownerType, ownerId),
+            countLimit = countLimit,
+            memoryUsedMib = cellRepository.sumMemoryMbByOwner(ownerType, ownerId),
+            memoryLimitMib = memoryLimitMib,
+            alwaysOnUsed = cellRepository.countAlwaysOnByOwner(ownerType, ownerId),
+            alwaysOnLimit = alwaysOnLimit,
         )
 }
 
@@ -57,4 +57,7 @@ internal object AppQuota {
     // 개인 메모리 할당량 합계 2 GiB
     const val PERSONAL_MEMORY_MIB = 2048L
     const val PERSONAL_ALWAYS_ON = 1L
+
+    // 앱당 서비스 개수 한도. 소유자 전체가 아니라 앱 하나를 기준으로 센다 (app-service.yaml)
+    const val SERVICES_PER_APP = 5L
 }

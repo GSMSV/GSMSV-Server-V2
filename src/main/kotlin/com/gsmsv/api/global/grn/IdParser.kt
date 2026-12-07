@@ -15,6 +15,7 @@ object IdParser {
     private val INVITATION_ID = Regex("^inv-${IdPattern.LONG}$")
     private val TEAM_MEMBER_ID = Regex("^${IdPattern.TEAM_MEMBER_PREFIX}-${IdPattern.LONG}$")
     private val OPERATION_ID = Regex("^${IdPattern.OPERATION_PREFIX}-${IdPattern.LONG}$")
+    private val GITHUB_CONNECTION_ID = Regex("^${IdPattern.GITHUB_CONNECTION_PREFIX}-${IdPattern.LONG}$")
     private val SUB_RESOURCE_ID = Regex("^(${IdPattern.SUB_RESOURCE_PREFIXES})-${IdPattern.SHORT}$")
 
     /** @throws BusinessException 형식이 맞지 않으면 [ErrorCode.INVALID_RESOURCE_ID] */
@@ -33,6 +34,9 @@ object IdParser {
 
     /** operation id(`op-` + 12자). @throws BusinessException 형식이 맞지 않으면 [ErrorCode.INVALID_RESOURCE_ID] */
     fun requireOperationId(id: String): String = id.also { if (!OPERATION_ID.matches(it)) throw invalid() }
+
+    /** GitHub 연결 id(`ghc-` + 12자). @throws BusinessException 형식이 맞지 않으면 [ErrorCode.INVALID_RESOURCE_ID] */
+    fun requireGithubConnectionId(id: String): String = id.also { if (!GITHUB_CONNECTION_ID.matches(it)) throw invalid() }
 
     /** @throws BusinessException 형식이 맞지 않으면 [ErrorCode.INVALID_RESOURCE_ID] */
     fun parseSubResourceId(id: String): SubResourceId {

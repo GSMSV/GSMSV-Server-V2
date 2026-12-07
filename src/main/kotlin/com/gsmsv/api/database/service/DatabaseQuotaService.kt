@@ -3,6 +3,7 @@ package com.gsmsv.api.database.service
 import com.gsmsv.api.database.config.DatabaseProperties
 import com.gsmsv.api.database.domain.Database
 import com.gsmsv.api.database.domain.DatabaseIsolation
+import com.gsmsv.api.database.domain.DatabaseStatus
 import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.global.authorization.Owner
 import org.springframework.stereotype.Service
@@ -16,13 +17,20 @@ class DatabaseQuotaService(
     private val usageReader: DatabaseUsageReader,
     private val properties: DatabaseProperties,
 ) {
+    // 발급에 실패한 DB는 공유 DB 서버의 계정을 지웠으므로 교체할 비밀번호가 없어 세지 않는다
     @Transactional(readOnly = true)
-    fun teamDatabaseCount(teamId: String): Long = repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(Database.OwnerType.TEAM, teamId)
+    fun teamDatabaseCount(teamId: String): Long =
+        repository.countByOwnerTypeAndOwnerIdAndStatusNotAndDeletedAtIsNull(Database.OwnerType.TEAM, teamId, DatabaseStatus.FAILED)
 
     @Transactional(readOnly = true)
     fun personalUsage(userId: String): DatabaseQuotaUsage =
         DatabaseQuotaUsage(
-            countUsed = repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(Database.OwnerType.USER, userId),
+            countUsed =
+                repository.countByOwnerTypeAndOwnerIdAndStatusNotAndDeletedAtIsNull(
+                    Database.OwnerType.USER,
+                    userId,
+                    DatabaseStatus.FAILED,
+                ),
             countLimit = properties.countLimit.personal.toLong(),
             sharedStorageUsedGib = usageReader.ownerUsedGib(Owner.User(userId)),
             sharedStorageLimitGib = properties.storageLimit.personalGib,
@@ -34,7 +42,12 @@ class DatabaseQuotaService(
         val sharedStorageUsedGib = usageReader.ownerUsedGib(owner)
         val sharedStorageLimitGib = properties.storageLimit.teamGib
         return TeamDatabaseQuotaUsage(
-            countUsed = repository.countByOwnerTypeAndOwnerIdAndDeletedAtIsNull(Database.OwnerType.TEAM, teamId),
+            countUsed =
+                repository.countByOwnerTypeAndOwnerIdAndStatusNotAndDeletedAtIsNull(
+                    Database.OwnerType.TEAM,
+                    teamId,
+                    DatabaseStatus.FAILED,
+                ),
             countLimit = properties.countLimit.team.toLong(),
             dedicatedUsed =
                 repository.countByOwnerTypeAndOwnerIdAndIsolationAndDeletedAtIsNull(

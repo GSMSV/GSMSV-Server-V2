@@ -21,4 +21,5 @@ enum class OperationType(
     APP_CREATE("app.create"),
     APP_DELETE("app.delete"),
     TEAM_DISSOLVE("team.dissolve"),
+    SERVICE_DELETE("service.delete"),
 }
