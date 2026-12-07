@@ -5,6 +5,7 @@ import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.SystemActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.network.service.DomainService
+import com.gsmsv.api.network.service.PortForwardService
 import com.gsmsv.api.notification.domain.NotificationCategory
 import com.gsmsv.api.notification.service.NotificationMessage
 import com.gsmsv.api.notification.service.NotificationResource
@@ -21,7 +22,7 @@ import java.time.Clock
 private val log = KotlinLogging.logger {}
 
 /**
- * VM 지우기 작업이 끝나면 성공은 `deleted`로 남기고 HTTPS 도메인 기록을 지운다. 실패는 `deleting`에 그대로 두어 다시 지울 수 있게 한다.
+ * VM 지우기 작업이 끝나면 성공은 `deleted`로 남기고 HTTPS 도메인·포트포워딩 기록을 지운다. 실패는 `deleting`에 그대로 두어 다시 지울 수 있게 한다.
  *
  * 끝난 결과를 알린다. 팀 VM은 [NotificationSender]가 팀원 전원에게, 개인 VM은 소유자에게 보낸다.
  * `deleted` VM은 한도 합계에서 빠진다 ([VmService]).
@@ -31,6 +32,7 @@ class VmDeleteCompletionHandler(
     private val loader: ServiceResourceLoader,
     private val vmReader: VmResourceReader,
     private val domainService: DomainService,
+    private val portForwardService: PortForwardService,
     private val notificationSender: NotificationSender,
     private val clock: Clock = Clock.systemUTC(),
 ) : OperationCompletionHandler {
@@ -50,8 +52,9 @@ class VmDeleteCompletionHandler(
         val resource = NotificationResource(grn = requireNotNull(operation.targetGrn), name = vm.name)
         if (operation.status == OperationStatus.SUCCEEDED) {
             vm.markDeleted(clock.instant())
-            // 서브도메인을 다시 쓸 수 있게 기록을 지운다. 라우트는 삭제를 맡기기 전에 이미 회수했다
+            // 서브도메인·외부 포트를 다시 쓸 수 있게 기록을 지운다. 라우트·포트 룰은 삭제를 맡기기 전에 이미 회수했다
             domainService.removeAllOf(vm)
+            portForwardService.removeAllOf(vm)
             notificationSender.send(
                 vm.owner,
                 NotificationMessage(NotificationCategory.DELETED, "VM을 삭제했습니다", "${vm.name} VM을 삭제했습니다.", resource),

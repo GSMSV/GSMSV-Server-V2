@@ -69,5 +69,6 @@ enum class ErrorCode(
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
     GATEWAY_SYNC_FAILED(HttpStatus.BAD_GATEWAY, "게이트웨이 반영에 실패했습니다."),
     UPSTREAM_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "가상화 서버가 응답하지 않습니다."),
+    NO_FREE_PORT(HttpStatus.SERVICE_UNAVAILABLE, "빈 외부 포트를 찾지 못했습니다. 잠시 후 다시 시도해 주세요."),
     INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다."),
 }
