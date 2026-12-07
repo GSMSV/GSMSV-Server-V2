@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.context.request.RequestAttributes
 import org.springframework.web.context.request.WebRequest
 import org.springframework.web.method.annotation.HandlerMethodValidationException
+import org.springframework.web.multipart.MaxUploadSizeExceededException
 import org.springframework.web.servlet.NoHandlerFoundException
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler
 import org.springframework.web.servlet.resource.NoResourceFoundException
@@ -186,6 +187,7 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
             exception is NoResourceFoundException || exception is NoHandlerFoundException -> ErrorCode.ENDPOINT_NOT_FOUND
             exception is HttpRequestMethodNotSupportedException -> ErrorCode.METHOD_NOT_ALLOWED
             exception is HttpMediaTypeNotSupportedException -> ErrorCode.UNSUPPORTED_MEDIA_TYPE
+            exception is MaxUploadSizeExceededException -> ErrorCode.PAYLOAD_TOO_LARGE
             statusCode.is4xxClientError -> ErrorCode.INVALID_REQUEST
             else -> ErrorCode.INTERNAL
         }
