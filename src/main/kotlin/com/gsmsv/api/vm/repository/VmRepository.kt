@@ -5,12 +5,19 @@ import com.gsmsv.api.vm.domain.VmStatus
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.Instant
 
 /** id 조회는 [com.gsmsv.api.vm.service.VmResourceReader] 밖에서 부르지 않는다 (22번 규칙). */
 interface VmRepository : JpaRepository<Vm, String> {
     fun findByIdAndDeletedAtIsNull(id: String): Vm?
 
     fun findAllByDeletedAtIsNull(): List<Vm>
+
+    /** 만료 스케줄러가 처리할 VM을 고를 때만 쓴다. id로 찾는 길이 아니다 */
+    fun findAllByStatusInAndExpiresAtLessThanEqualAndDeletedAtIsNull(
+        statuses: Collection<VmStatus>,
+        dueBefore: Instant,
+    ): List<Vm>
 
     fun findAllByOwnerTypeAndOwnerIdInAndDeletedAtIsNull(
         ownerType: Vm.OwnerType,

@@ -3,6 +3,7 @@ package com.gsmsv.api.vm.service
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.lifecycle.ResourceLifetime
 import com.gsmsv.api.vm.domain.Vm
 import com.gsmsv.api.vm.domain.VmStatus
 import com.gsmsv.api.vm.dto.ExtendVmResponse
@@ -12,8 +13,6 @@ import com.gsmsv.api.vm.repository.VmRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
-import java.time.Duration
-import java.time.temporal.ChronoUnit
 
 /**
  * 가상화 서버를 부르지 않고 바로 끝나는 VM 관리: 이름·사용 목적 수정(4.9), 사용 기간 연장(4.11).
@@ -58,23 +57,9 @@ class VmManageService(
     fun extend(vm: Vm): ExtendVmResponse {
         if (vm.status != VmStatus.ACTIVE && vm.status != VmStatus.SUSPENDED) throw BusinessException(ErrorCode.CONFLICT)
 
-        val now = clock.instant()
-        val availableFrom = vm.expiresAt.minus(EXTEND_WINDOW)
-        if (now.isBefore(availableFrom)) {
-            throw BusinessException(ErrorCode.EXTENSION_NOT_YET_AVAILABLE, details = mapOf("available_from" to availableFrom))
-        }
-
         val previous = vm.expiresAt
-        val base = if (now.isAfter(previous)) now else previous
-        // DB 정밀도(마이크로초)에 맞춰 잘라 응답과 이후 조회 값을 같게 한다
-        vm.extend(base.plus(EXTEND_LENGTH).truncatedTo(ChronoUnit.MICROS))
+        vm.extend(ResourceLifetime.extendedExpiry(clock.instant(), previous))
         vmRepository.saveAndFlush(vm)
         return ExtendVmResponse(expiresAt = vm.expiresAt, previousExpiresAt = previous)
-    }
-
-    private companion object {
-        // Contracts-V2 policies/feature-policies.md 8번. DB 연장(DatabaseManageService)과 같은 값이다
-        val EXTEND_WINDOW: Duration = Duration.ofDays(7)
-        val EXTEND_LENGTH: Duration = Duration.ofDays(14)
     }
 }

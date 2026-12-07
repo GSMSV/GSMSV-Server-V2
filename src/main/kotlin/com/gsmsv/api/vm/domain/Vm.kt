@@ -2,6 +2,8 @@ package com.gsmsv.api.vm.domain
 
 import com.gsmsv.api.global.authorization.OwnedResource
 import com.gsmsv.api.global.authorization.Owner
+import com.gsmsv.api.global.lifecycle.ExpiringResource
+import com.gsmsv.api.global.lifecycle.LifecycleStatus
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -53,9 +55,9 @@ class Vm(
     initialInternalIp: String? = null,
     initialExpiresAt: Instant,
     initialCreatedAt: Instant = Instant.now(),
-) : OwnedResource {
+) : ExpiringResource {
     @Column(nullable = false, columnDefinition = "text")
-    final var name: String = initialName
+    final override var name: String = initialName
         private set
 
     @Column(columnDefinition = "text")
@@ -126,7 +128,7 @@ class Vm(
         private set
 
     @Column(name = "expires_at", nullable = false)
-    final var expiresAt: Instant = initialExpiresAt
+    final override var expiresAt: Instant = initialExpiresAt
         private set
 
     @Column(name = "deleted_at")
@@ -221,6 +223,16 @@ class Vm(
     fun markInitialized() {
         initialized = true
     }
+
+    override val lifecycleStatus: LifecycleStatus
+        get() =
+            when (status) {
+                VmStatus.ACTIVE -> LifecycleStatus.ACTIVE
+                VmStatus.SUSPENDED -> LifecycleStatus.SUSPENDED
+                VmStatus.FAILED -> LifecycleStatus.FAILED
+                VmStatus.DELETING -> LifecycleStatus.DELETING
+                VmStatus.CREATING, VmStatus.DELETED -> LifecycleStatus.BUSY
+            }
 
     /** 만료 정지 */
     fun suspend() {
