@@ -14,7 +14,9 @@ import com.gsmsv.api.network.domain.SyncStatus
 import com.gsmsv.api.network.repository.PortForwardLock
 import com.gsmsv.api.network.repository.PortForwardRepository
 import com.gsmsv.api.vm.domain.Vm
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
@@ -32,7 +34,11 @@ class PortForwardServiceTest {
     private val lock = mockk<PortForwardLock>(relaxed = true)
     private val infraClient = FakeNetworkInfraClient()
     private val properties = PortForwardProperties(publicHost = "vm.example.com", customPortMin = 40000, customPortMax = 40009)
-    private val service = PortForwardService(repository, lock, infraClient, properties)
+    private val defaultPortPolicy = mockk<DefaultPortPolicy>()
+    private val service = PortForwardService(repository, lock, infraClient, properties, defaultPortPolicy)
+
+    // 삭제·복원 테스트에서 DB 대신 쓰는 VM의 포트 행
+    private val rows = mutableListOf<PortForward>()
 
     @Test
     fun `목록은 기본·커스텀 포트와 접속 주소, 커스텀 한도를 돌려준다`() {
@@ -217,6 +223,187 @@ class PortForwardServiceTest {
                 activeVm(),
                 listOf(DefaultPortForward(PortForwardKind.SSH, 20022, 22), DefaultPortForward(PortForwardKind.SSH, 20023, 22)),
             )
+        }
+    }
+
+    @Test
+    fun `포트를 지우면 레코드를 지우고 남은 포트 집합 전체를 반영한다`() {
+        val vm = activeVm()
+        val ssh = PortForward.createDefault("port-5q8w3n7z", vm.id, PortForwardKind.SSH, 20022, 22)
+        val custom = PortForward.createCustom("port-7m3k9p2x", vm.id, 40001, 8080, PortForwardProtocol.UDP, null, null)
+        useRows(ssh, custom)
+
+        service.delete(vm, custom)
+
+        verify { lock.lock(vm.id) }
+        assertEquals(listOf(ssh), rows)
+        assertEquals(listOf(VmPortRule("port-5q8w3n7z", 20022, 22, PortProtocol.TCP, null)), infraClient.currentPorts(vm.id))
+        assertEquals(SyncStatus.SYNCED, ssh.syncStatus)
+    }
+
+    @Test
+    fun `기본 포트도 지울 수 있고 마지막 포트를 지우면 빈 집합을 보낸다`() {
+        val vm = activeVm()
+        val ssh = PortForward.createDefault("port-5q8w3n7z", vm.id, PortForwardKind.SSH, 20022, 22)
+        useRows(ssh)
+
+        service.delete(vm, ssh)
+
+        assertTrue(rows.isEmpty())
+        assertEquals(emptyList(), infraClient.portSyncCalls.single().ports)
+    }
+
+    @Test
+    fun `삭제 반영에 실패하면 예외를 그대로 던져 트랜잭션을 되돌린다`() {
+        val vm = activeVm()
+        val ssh = PortForward.createDefault("port-5q8w3n7z", vm.id, PortForwardKind.SSH, 20022, 22)
+        useRows(ssh)
+        infraClient.failWith(BusinessException(ErrorCode.GATEWAY_SYNC_FAILED))
+
+        val e = assertThrows<BusinessException> { service.delete(vm, ssh) }
+
+        assertEquals(ErrorCode.GATEWAY_SYNC_FAILED, e.errorCode)
+    }
+
+    @Test
+    fun `내부 IP가 없는 VM의 포트는 레코드만 지운다`() {
+        val vm = vm()
+        val ssh = PortForward.createDefault("port-5q8w3n7z", vm.id, PortForwardKind.SSH, 20022, 22)
+        useRows(ssh)
+
+        service.delete(vm, ssh)
+
+        assertTrue(rows.isEmpty())
+        assertTrue(infraClient.portSyncCalls.isEmpty())
+    }
+
+    @Test
+    fun `삭제 중인 VM의 포트는 회수한 룰이 되살아나지 않게 레코드만 지운다`() {
+        val vm = activeVm().apply { startDeleting() }
+        val ssh = PortForward.createDefault("port-5q8w3n7z", vm.id, PortForwardKind.SSH, 20022, 22)
+        useRows(ssh)
+
+        service.delete(vm, ssh)
+
+        assertTrue(rows.isEmpty())
+        assertTrue(infraClient.portSyncCalls.isEmpty())
+    }
+
+    @Test
+    fun `복원하면 빠진 기본 포트만 다시 만들고 포트 집합 전체를 반영한다`() {
+        val vm = activeVm()
+        val ssh = PortForward.createDefault("port-5q8w3n7z", vm.id, PortForwardKind.SSH, 20022, 22)
+        val custom = PortForward.createCustom("port-7m3k9p2x", vm.id, 40001, 8080, PortForwardProtocol.TCP, null, null)
+        useRows(ssh, custom)
+        allocateFrom(20000)
+
+        val response = service.restoreDefaults(vm)
+
+        verify { defaultPortPolicy.allocate(vm, listOf(PortForwardKind.HTTP, PortForwardKind.SVC)) }
+        assertEquals(2, response.restored)
+        assertEquals(listOf("http", "svc"), response.items.map { it.kind })
+        assertEquals(listOf(20000, 20001), response.items.map { it.externalPort })
+        assertTrue(response.items.all { it.id.matches(Regex("^port-[0-9a-hjkmnp-tv-z]{8}$")) })
+        assertEquals(4, infraClient.currentPorts(vm.id).size)
+        assertTrue(rows.all { it.syncStatus == SyncStatus.SYNCED })
+    }
+
+    @Test
+    fun `복원을 두 번 불러도 결과가 같고 두 번째는 0건이다`() {
+        val vm = activeVm()
+        useRows()
+        allocateFrom(20000)
+
+        val first = service.restoreDefaults(vm)
+        val portsAfterFirst = infraClient.currentPorts(vm.id)
+        val second = service.restoreDefaults(vm)
+
+        assertEquals(3, first.restored)
+        assertEquals(listOf("ssh", "http", "svc"), first.items.map { it.kind })
+        assertEquals(0, second.restored)
+        assertTrue(second.items.isEmpty())
+        assertEquals(3, rows.size)
+        assertEquals(portsAfterFirst, infraClient.currentPorts(vm.id))
+        assertEquals(1, infraClient.portSyncCalls.size)
+    }
+
+    @Test
+    fun `빠진 기본 포트가 없으면 내부 IP가 없어도 0건으로 끝난다`() {
+        val vm = vm()
+        useRows(
+            PortForward.createDefault("port-5q8w3n7z", vm.id, PortForwardKind.SSH, 20022, 22),
+            PortForward.createDefault("port-6q8w3n7z", vm.id, PortForwardKind.HTTP, 20080, 80),
+            PortForward.createDefault("port-7q8w3n7z", vm.id, PortForwardKind.SVC, 20081, 8080),
+        )
+
+        val response = service.restoreDefaults(vm)
+
+        assertEquals(0, response.restored)
+        verify(exactly = 0) { defaultPortPolicy.allocate(any(), any()) }
+    }
+
+    @Test
+    fun `복원할 때 내부 IP가 없는 VM이면 409 VM_NO_INTERNAL_IP다`() {
+        useRows()
+
+        val e = assertThrows<BusinessException> { service.restoreDefaults(vm()) }
+
+        assertEquals(ErrorCode.VM_NO_INTERNAL_IP, e.errorCode)
+    }
+
+    @Test
+    fun `복원할 때 삭제 중인 VM이면 409 CONFLICT다`() {
+        useRows()
+
+        val e = assertThrows<BusinessException> { service.restoreDefaults(activeVm().apply { startDeleting() }) }
+
+        assertEquals(ErrorCode.CONFLICT, e.errorCode)
+    }
+
+    @Test
+    fun `계산한 외부 포트를 다른 VM이 먼저 잡으면 409 CONFLICT다`() {
+        val vm = activeVm()
+        useRows()
+        allocateFrom(20000)
+        every { repository.saveAllAndFlush(any<List<PortForward>>()) } throws
+            DataIntegrityViolationException(
+                "insert",
+                SQLException("duplicate key value violates unique constraint \"uq_port_forwards_external_port\""),
+            )
+
+        val e = assertThrows<BusinessException> { service.restoreDefaults(vm) }
+
+        assertEquals(ErrorCode.CONFLICT, e.errorCode)
+        assertTrue(infraClient.portSyncCalls.isEmpty())
+    }
+
+    @Test
+    fun `복원 반영에 실패하면 예외를 그대로 던져 트랜잭션을 되돌린다`() {
+        val vm = activeVm()
+        useRows()
+        allocateFrom(20000)
+        infraClient.failWith(BusinessException(ErrorCode.GATEWAY_SYNC_FAILED))
+
+        val e = assertThrows<BusinessException> { service.restoreDefaults(vm) }
+
+        assertEquals(ErrorCode.GATEWAY_SYNC_FAILED, e.errorCode)
+    }
+
+    // repository 대신 [rows]를 읽고 쓴다
+    private fun useRows(vararg initial: PortForward) {
+        rows.addAll(initial)
+        every { repository.findAllByVmIdOrderByCreatedAtAscIdAsc(any()) } answers { rows.toList() }
+        every { repository.delete(any()) } answers { rows.remove(firstArg()) }
+        every { repository.flush() } just Runs
+        every { repository.saveAllAndFlush(any<List<PortForward>>()) } answers {
+            firstArg<List<PortForward>>().also { rows.addAll(it) }
+        }
+    }
+
+    // 정책은 부를 때마다 [start]부터 차례로 외부 포트를 준다
+    private fun allocateFrom(start: Int) {
+        every { defaultPortPolicy.allocate(any(), any()) } answers {
+            secondArg<List<PortForwardKind>>().mapIndexed { i, kind -> DefaultPortForward(kind, start + i, 22) }
         }
     }
 

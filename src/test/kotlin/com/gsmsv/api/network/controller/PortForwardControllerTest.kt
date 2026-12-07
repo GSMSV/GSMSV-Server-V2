@@ -1,16 +1,23 @@
 package com.gsmsv.api.network.controller
 
 import com.gsmsv.api.global.authorization.Action
+import com.gsmsv.api.global.authorization.LoadedSubResource
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
+import com.gsmsv.api.global.authorization.SubResourceLoader
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.network.domain.PortForward
+import com.gsmsv.api.network.domain.PortForwardKind
 import com.gsmsv.api.network.domain.PortForwardProtocol
 import com.gsmsv.api.network.dto.CreatePortForwardResponse
 import com.gsmsv.api.network.dto.PortForwardLimits
 import com.gsmsv.api.network.dto.PortForwardListResponse
 import com.gsmsv.api.network.dto.PortForwardResponse
+import com.gsmsv.api.network.dto.RestoreDefaultsResponse
+import com.gsmsv.api.network.dto.RestoredPortForward
+import com.gsmsv.api.network.service.PortForwardResourceReader
 import com.gsmsv.api.network.service.PortForwardService
 import com.gsmsv.api.support.ApiWebMvcTest
 import com.gsmsv.api.support.TestTokens
@@ -24,6 +31,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import java.time.Instant
@@ -37,7 +45,13 @@ class PortForwardControllerTest(
     private lateinit var loader: ServiceResourceLoader
 
     @MockkBean
+    private lateinit var subResourceLoader: SubResourceLoader
+
+    @MockkBean
     private lateinit var vmReader: VmResourceReader
+
+    @MockkBean
+    private lateinit var portForwardReader: PortForwardResourceReader
 
     @MockkBean
     private lateinit var portForwardService: PortForwardService
@@ -216,6 +230,106 @@ class PortForwardControllerTest(
         mockMvc.get("/api/v2/vms/$GRN/port-forwards").andExpect { status { isUnauthorized() } }
     }
 
+    @Test
+    fun `삭제하면 PORT_FORWARD 동작으로 하위 자원 로더를 부르고 204를 돌려준다`() {
+        val portForward = PortForward.createDefault(PORT_ID, vm.id, PortForwardKind.SSH, 20022, 22)
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, PORT_ID, Action.PORT_FORWARD, vmReader, portForwardReader)
+        } returns LoadedSubResource(vm, portForward)
+        every { portForwardService.delete(vm, portForward) } returns Unit
+
+        mockMvc
+            .delete("/api/v2/vms/$GRN/port-forwards/$PORT_ID") { bearer(tokens.user(ME)) }
+            .andExpect { status { isNoContent() } }
+
+        verify { portForwardService.delete(vm, portForward) }
+    }
+
+    @Test
+    fun `없는 포트이거나 다른 VM의 포트면 로더의 404를 돌려준다`() {
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, PORT_ID, Action.PORT_FORWARD, vmReader, portForwardReader)
+        } throws BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+
+        mockMvc
+            .delete("/api/v2/vms/$GRN/port-forwards/$PORT_ID") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isNotFound() }
+                jsonPath("$.code") { value("RESOURCE_NOT_FOUND") }
+            }
+        verify(exactly = 0) { portForwardService.delete(any(), any()) }
+    }
+
+    @Test
+    fun `삭제 반영에 실패하면 502 GATEWAY_SYNC_FAILED다`() {
+        val portForward = PortForward.createDefault(PORT_ID, vm.id, PortForwardKind.SSH, 20022, 22)
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, PORT_ID, Action.PORT_FORWARD, vmReader, portForwardReader)
+        } returns LoadedSubResource(vm, portForward)
+        every { portForwardService.delete(vm, portForward) } throws BusinessException(ErrorCode.GATEWAY_SYNC_FAILED)
+
+        mockMvc
+            .delete("/api/v2/vms/$GRN/port-forwards/$PORT_ID") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isBadGateway() }
+                jsonPath("$.code") { value("GATEWAY_SYNC_FAILED") }
+            }
+    }
+
+    @Test
+    fun `기본 포트를 복원하면 PORT_FORWARD 동작으로 로더를 부르고 다시 만든 포트를 snake_case로 돌려준다`() {
+        every { loader.load(UserActor(ME), GRN, Action.PORT_FORWARD, vmReader) } returns vm
+        every { portForwardService.restoreDefaults(vm) } returns
+            RestoreDefaultsResponse(restored = 1, items = listOf(RestoredPortForward(PORT_ID, "ssh", 20022)))
+
+        mockMvc
+            .post("/api/v2/vms/$GRN/port-forwards/restore-defaults") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.restored") { value(1) }
+                jsonPath("$.items[0].id") { value(PORT_ID) }
+                jsonPath("$.items[0].kind") { value("ssh") }
+                jsonPath("$.items[0].external_port") { value(20022) }
+            }
+    }
+
+    @Test
+    fun `빠진 기본 포트가 없으면 0건을 돌려준다`() {
+        every { loader.load(UserActor(ME), GRN, Action.PORT_FORWARD, vmReader) } returns vm
+        every { portForwardService.restoreDefaults(vm) } returns RestoreDefaultsResponse(restored = 0, items = emptyList())
+
+        mockMvc
+            .post("/api/v2/vms/$GRN/port-forwards/restore-defaults") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.restored") { value(0) }
+                jsonPath("$.items") { isEmpty() }
+            }
+    }
+
+    @Test
+    fun `복원할 외부 포트가 충돌하면 409 CONFLICT다`() {
+        every { loader.load(UserActor(ME), GRN, Action.PORT_FORWARD, vmReader) } returns vm
+        every { portForwardService.restoreDefaults(vm) } throws BusinessException(ErrorCode.CONFLICT)
+
+        mockMvc
+            .post("/api/v2/vms/$GRN/port-forwards/restore-defaults") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isConflict() }
+                jsonPath("$.code") { value("CONFLICT") }
+            }
+    }
+
+    @Test
+    fun `팀 일반 팀원처럼 권한이 없으면 복원도 로더의 403을 그대로 돌려준다`() {
+        every { loader.load(UserActor(ME), GRN, Action.PORT_FORWARD, vmReader) } throws BusinessException(ErrorCode.ACCESS_DENIED)
+
+        mockMvc
+            .post("/api/v2/vms/$GRN/port-forwards/restore-defaults") { bearer(tokens.user(ME)) }
+            .andExpect { status { isForbidden() } }
+        verify(exactly = 0) { portForwardService.restoreDefaults(any()) }
+    }
+
     private fun postInvalid(
         body: String,
         code: String,
@@ -235,5 +349,6 @@ class PortForwardControllerTest(
     companion object {
         private const val ME = "user-a1b2c3d4e5f6"
         private const val GRN = "grn:$ME:vm-k3m9x2p7q4ta"
+        private const val PORT_ID = "port-5q8w3n7z"
     }
 }
