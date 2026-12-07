@@ -17,6 +17,12 @@ interface AppCellRepository :
         @Param("serviceId") serviceId: String,
     ): List<AppCell>
 
+    /** 앱의 칸에 연결한 DB id. 앱을 연장할 때 함께 연장할 DB를 고른다 */
+    @Query("select distinct cell.databaseId from AppCell cell where cell.appId = :appId and cell.databaseId is not null")
+    fun findDatabaseIdsByAppId(
+        @Param("appId") appId: String,
+    ): List<String>
+
     /** 설정 수정 시작 전에 동시 요청을 막는다 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select cell from AppCell cell where cell.id = :id")

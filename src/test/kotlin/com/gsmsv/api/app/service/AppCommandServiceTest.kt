@@ -3,10 +3,12 @@ package com.gsmsv.api.app.service
 import com.gsmsv.api.app.domain.App
 import com.gsmsv.api.app.domain.AppOwnerType
 import com.gsmsv.api.app.dto.CreateAppResponse
+import com.gsmsv.api.app.repository.AppCellRepository
 import com.gsmsv.api.app.repository.AppEnvironmentRepository
 import com.gsmsv.api.app.repository.AppQuotaLock
 import com.gsmsv.api.app.repository.AppRepository
 import com.gsmsv.api.app.repository.AppResourceReader
+import com.gsmsv.api.database.service.LinkedDatabaseExtender
 import com.gsmsv.api.global.authorization.AdminActor
 import com.gsmsv.api.global.authorization.AuthorizationAuditLogger
 import com.gsmsv.api.global.authorization.AuthorizationPolicy
@@ -18,8 +20,11 @@ import com.gsmsv.api.global.authorization.TeamRole
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lifecycle.SYSTEM_OPERATION_CREATOR
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
+import com.gsmsv.api.notification.domain.NotificationCategory
+import com.gsmsv.api.notification.service.NotificationSender
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.service.OperationService
@@ -33,8 +38,10 @@ import io.mockk.slot
 import io.mockk.verify
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -49,8 +56,25 @@ class AppCommandServiceTest {
     private val memberships = mockk<TeamMembershipReader>()
     private val loader = ServiceResourceLoader(AuthorizationPolicy(memberships), mockk<AuthorizationAuditLogger>(relaxed = true))
     private val reader = AppResourceReader(repository)
+    private val cells = mockk<AppCellRepository> { every { findDatabaseIdsByAppId(any()) } returns emptyList() }
+    private val linkedDatabases = mockk<LinkedDatabaseExtender>(relaxed = true)
+    private val notifications = mockk<NotificationSender>(relaxed = true)
     private val service =
-        AppCommandService(repository, quotaLock, userService, permissionsResolver, environments, operations, queries, loader, reader)
+        AppCommandService(
+            repository,
+            quotaLock,
+            userService,
+            permissionsResolver,
+            environments,
+            operations,
+            queries,
+            loader,
+            reader,
+            cells,
+            linkedDatabases,
+            notifications,
+            Clock.fixed(NOW, ZoneOffset.UTC),
+        )
     private val user = AuthenticatedUser(USER_ID, Role.USER)
 
     init {
@@ -204,6 +228,61 @@ class AppCommandServiceTest {
             environments.deleteAllByAppId(app.id)
             repository.delete(app)
         }
+        verify { notifications.send(app.owner, match { it.category == NotificationCategory.DELETED }) }
+    }
+
+    @Test
+    fun `만료 삭제는 확인 이름 없이 시스템 이름으로 삭제 작업을 등록한다`() {
+        val app = App("app-5r8t2y6w3kqm", "이름", Owner.User(USER_ID), USER_ID, NOW.minus(Duration.ofDays(3)))
+        every { operations.register(OperationType.APP_DELETE, app, SYSTEM_OPERATION_CREATOR) } returns
+            Operation("op-7w8k9q0p1a2s", OperationType.APP_DELETE, "grn:$USER_ID:${app.id}", app.owner, SYSTEM_OPERATION_CREATOR, NOW)
+
+        service.beginExpiryDeletion(app)
+
+        assertEquals("deleting", app.status)
+        verify { operations.register(OperationType.APP_DELETE, app, SYSTEM_OPERATION_CREATOR) }
+    }
+
+    @Test
+    fun `앱 연장은 공통 규칙으로 늘리고 연결 DB를 같은 만료 시각까지 함께 늘린다`() {
+        val expiresAt = NOW.plus(Duration.ofDays(5))
+        val app = App("app-5r8t2y6w3kqm", "이름", Owner.Team(TEAM_ID), USER_ID, expiresAt)
+        every { repository.findForUpdate(app.id) } returns app
+        every { memberships.findRole(TEAM_ID, USER_ID) } returns TeamRole.MEMBER
+        every { cells.findDatabaseIdsByAppId(app.id) } returns listOf("db-a1b2c3d4e5f6")
+
+        val response = service.extend(UserActor(USER_ID), "grn:$TEAM_ID:${app.id}")
+
+        assertEquals(expiresAt.plus(Duration.ofDays(14)), app.expiresAt)
+        assertEquals(app.expiresAt, response.expiresAt)
+        verify { linkedDatabases.extendUntil(UserActor(USER_ID), listOf("grn:$TEAM_ID:db-a1b2c3d4e5f6"), app.expiresAt) }
+    }
+
+    @Test
+    fun `정지된 앱을 연장하면 지금부터 14일이 되고 정지가 풀린다`() {
+        val app = App("app-5r8t2y6w3kqm", "이름", Owner.User(USER_ID), USER_ID, NOW.minus(Duration.ofDays(1)))
+        app.suspend()
+        every { repository.findForUpdate(app.id) } returns app
+
+        service.extend(UserActor(USER_ID), "grn:$USER_ID:${app.id}")
+
+        assertEquals(NOW.plus(Duration.ofDays(14)), app.expiresAt)
+        assertEquals(false, app.isSuspended)
+    }
+
+    @Test
+    fun `만료 7일 전보다 이르거나 삭제 중인 앱은 연장하지 않는다`() {
+        val early = App("app-5r8t2y6w3kqm", "이름", Owner.User(USER_ID), USER_ID, NOW.plus(Duration.ofDays(8)))
+        val deleting = App("app-7r8t2y6w3kqm", "이름", Owner.User(USER_ID), USER_ID, NOW).apply { beginDeletion() }
+        every { repository.findForUpdate(early.id) } returns early
+        every { repository.findForUpdate(deleting.id) } returns deleting
+
+        val tooEarly = assertThrows<BusinessException> { service.extend(UserActor(USER_ID), "grn:$USER_ID:${early.id}") }
+        val conflict = assertThrows<BusinessException> { service.extend(UserActor(USER_ID), "grn:$USER_ID:${deleting.id}") }
+
+        assertEquals(ErrorCode.EXTENSION_NOT_YET_AVAILABLE, tooEarly.errorCode)
+        assertEquals(ErrorCode.CONFLICT, conflict.errorCode)
+        verify(exactly = 0) { linkedDatabases.extendUntil(any(), any(), any()) }
     }
 
     @Test
@@ -282,6 +361,7 @@ class AppCommandServiceTest {
     }
 
     companion object {
+        private val NOW: Instant = Instant.parse("2026-12-07T00:00:00Z")
         private const val USER_ID = "user-a1b2c3d4e5f6"
         private const val TEAM_ID = "team-4p8w2k9m1xza"
     }

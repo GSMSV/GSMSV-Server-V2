@@ -83,6 +83,13 @@ class AppController(
         return appCommandService.rename(actor, grn.value, request.name)
     }
 
+    @RequirePermission(Action.EXTEND)
+    @PostMapping("/api/v2/apps/{app_grn}/extend")
+    fun extendApp(
+        @CurrentUser user: AuthenticatedUser,
+        @PathVariable("app_grn") grn: Grn,
+    ): CreateAppResponse = appCommandService.extend(user.toActor(), grn.value)
+
     @RequirePermission(Action.DELETE)
     @Idempotent
     @DeleteMapping("/api/v2/apps/{app_grn}")
