@@ -1,7 +1,8 @@
 package com.gsmsv.api.global.lifecycle
 
+import com.gsmsv.api.global.lock.AdvisoryLock
+import com.gsmsv.api.global.lock.PollLockKey
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
@@ -15,7 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate
 @ConditionalOnProperty("gsmsv.lifecycle.scheduler-enabled", havingValue = "true", matchIfMissing = true)
 class ResourceLifecycleScheduler(
     private val lifecycleService: ResourceLifecycleService,
-    private val jdbcTemplate: JdbcTemplate,
+    private val advisoryLock: AdvisoryLock,
     transactionManager: PlatformTransactionManager,
 ) {
     private val lockTransaction = TransactionTemplate(transactionManager)
@@ -23,12 +24,8 @@ class ResourceLifecycleScheduler(
     @Scheduled(fixedDelayString = "\${gsmsv.lifecycle.poll-interval:PT1M}")
     fun run() {
         lockTransaction.executeWithoutResult {
-            val locked = jdbcTemplate.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean::class.java, LOCK_KEY)
+            val locked = advisoryLock.tryLock(PollLockKey.RESOURCE_LIFECYCLE)
             if (locked == true) lifecycleService.runOnce()
         }
-    }
-
-    companion object {
-        const val LOCK_KEY = 7_770_090L
     }
 }
