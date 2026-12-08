@@ -46,6 +46,7 @@ class DatabaseProvisionPoller(
     private val databaseRepository: DatabaseRepository,
     private val cipherProvider: ObjectProvider<DatabasePasswordCipher>,
     private val provisionerProvider: ObjectProvider<SharedDatabaseProvisioner>,
+    private val recoveryService: DeletedDatabaseRecoveryService,
     private val advisoryLock: AdvisoryLock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -102,6 +103,8 @@ class DatabaseProvisionPoller(
         val password = DatabasePasswordGenerator.generate()
         val encrypted = cipher.encrypt(password)
         provisioner.create(database.id, password, database.maxConnections)
+        // 삭제된 DB를 되살리는 발급이면 만든 database에 백업을 넣는다 (11.12). 실패하면 발급 실패로 끝나 database가 지워진다
+        recoveryService.fillFromBackup(database)
         inStep {
             val current = loadDatabase(operation)
             current.changePassword(encrypted)

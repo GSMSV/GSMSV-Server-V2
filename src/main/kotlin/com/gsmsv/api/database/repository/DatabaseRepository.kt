@@ -12,6 +12,11 @@ interface DatabaseRepository : JpaRepository<Database, String> {
 
     fun findAllByDeletedAtIsNull(): List<Database>
 
+    /** 삭제 표시된 행. [com.gsmsv.api.database.service.DeletedDatabaseResourceReader]만 부른다 (11.12) */
+    fun findByIdAndDeletedAtIsNotNull(id: String): Database?
+
+    fun findAllByDeletedAtIsNotNull(): List<Database>
+
     /** 백업 작업이 대상 DB를 고를 때만 쓴다. id로 찾는 길이 아니다 */
     fun findAllByStatusIn(statuses: Collection<DatabaseStatus>): List<Database>
 
