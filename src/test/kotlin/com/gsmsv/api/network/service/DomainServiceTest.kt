@@ -3,13 +3,13 @@ package com.gsmsv.api.network.service
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.infra.network.FakeNetworkInfraClient
 import com.gsmsv.api.infra.network.HttpsRoute
 import com.gsmsv.api.network.config.HttpsDomainProperties
 import com.gsmsv.api.network.domain.HttpsDomain
 import com.gsmsv.api.network.domain.SyncStatus
 import com.gsmsv.api.network.repository.HttpsDomainRepository
-import com.gsmsv.api.network.repository.HttpsRouteLock
 import com.gsmsv.api.vm.domain.Vm
 import com.gsmsv.api.vm.service.VmService
 import io.mockk.every
@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
 
 class DomainServiceTest {
     private val domainRepository = mockk<HttpsDomainRepository>()
-    private val routeLock = mockk<HttpsRouteLock>(relaxed = true)
+    private val routeLock = mockk<AdvisoryLock>(relaxed = true)
     private val vmService = mockk<VmService>()
     private val infraClient = FakeNetworkInfraClient()
     private val service =
@@ -60,7 +60,7 @@ class DomainServiceTest {
 
         val response = service.create(vm, "my-app", 8080)
 
-        verify { routeLock.lock() }
+        verify { routeLock.lock("network:https-routes") }
         assertEquals("https://my-app.example.com", response.url)
         assertEquals("synced", response.syncStatus)
         assertTrue(response.id.matches(Regex("^domain-[0-9a-hjkmnp-tv-z]{8}$")))

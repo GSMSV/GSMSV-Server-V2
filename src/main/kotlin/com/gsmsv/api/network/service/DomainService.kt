@@ -4,6 +4,7 @@ import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.SubResourceType
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.global.response.FieldErrorDetail
 import com.gsmsv.api.infra.network.HttpsRoute
 import com.gsmsv.api.infra.network.NetworkInfraClient
@@ -14,7 +15,6 @@ import com.gsmsv.api.network.dto.DomainLimits
 import com.gsmsv.api.network.dto.DomainListResponse
 import com.gsmsv.api.network.dto.DomainResponse
 import com.gsmsv.api.network.repository.HttpsDomainRepository
-import com.gsmsv.api.network.repository.HttpsRouteLock
 import com.gsmsv.api.vm.domain.Vm
 import com.gsmsv.api.vm.service.VmService
 import org.springframework.dao.DataIntegrityViolationException
@@ -29,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class DomainService(
     private val domainRepository: HttpsDomainRepository,
-    private val routeLock: HttpsRouteLock,
+    private val advisoryLock: AdvisoryLock,
     private val vmService: VmService,
     private val networkInfraClient: NetworkInfraClient,
     private val properties: HttpsDomainProperties,
@@ -63,7 +63,7 @@ class DomainService(
         }
         if (vm.internalIp == null) throw BusinessException(ErrorCode.VM_NO_INTERNAL_IP)
 
-        routeLock.lock()
+        advisoryLock.lock("network:https-routes")
         val used = domainRepository.countByVmId(vm.id)
         if (used >= properties.perVmLimit) {
             throw BusinessException(
@@ -97,7 +97,7 @@ class DomainService(
      */
     @Transactional(noRollbackFor = [BusinessException::class])
     fun resyncRoutes() {
-        routeLock.lock()
+        advisoryLock.lock("network:https-routes")
         syncAllRoutes()
     }
 

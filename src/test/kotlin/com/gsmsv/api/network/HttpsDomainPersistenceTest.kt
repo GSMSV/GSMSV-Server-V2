@@ -5,9 +5,9 @@ import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.ResourceType
 import com.gsmsv.api.global.grn.SubResourceType
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.network.domain.HttpsDomain
 import com.gsmsv.api.network.repository.HttpsDomainRepository
-import com.gsmsv.api.network.repository.HttpsRouteLock
 import com.gsmsv.api.user.domain.User
 import com.gsmsv.api.user.repository.UserRepository
 import com.gsmsv.api.vm.domain.Vm
@@ -32,7 +32,7 @@ class HttpsDomainPersistenceTest
     @Autowired
     constructor(
         private val domainRepository: HttpsDomainRepository,
-        private val routeLock: HttpsRouteLock,
+        private val advisoryLock: AdvisoryLock,
         private val vmRepository: VmRepository,
         private val vmService: VmService,
         private val userRepository: UserRepository,
@@ -64,8 +64,8 @@ class HttpsDomainPersistenceTest
 
         @Test
         fun `라우트 잠금은 같은 트랜잭션에서 다시 잡아도 막히지 않는다`() {
-            routeLock.lock()
-            routeLock.lock()
+            advisoryLock.lock("network:https-routes")
+            advisoryLock.lock("network:https-routes")
         }
 
         @Test

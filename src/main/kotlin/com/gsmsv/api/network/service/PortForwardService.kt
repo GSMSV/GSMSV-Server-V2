@@ -4,6 +4,7 @@ import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.SubResourceType
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.infra.network.NetworkInfraClient
 import com.gsmsv.api.infra.network.PortProtocol
 import com.gsmsv.api.infra.network.VmPortRule
@@ -17,7 +18,6 @@ import com.gsmsv.api.network.dto.PortForwardListResponse
 import com.gsmsv.api.network.dto.PortForwardResponse
 import com.gsmsv.api.network.dto.RestoreDefaultsResponse
 import com.gsmsv.api.network.dto.RestoredPortForward
-import com.gsmsv.api.network.repository.PortForwardLock
 import com.gsmsv.api.network.repository.PortForwardRepository
 import com.gsmsv.api.vm.domain.Vm
 import com.gsmsv.api.vm.domain.VmStatus
@@ -34,7 +34,7 @@ import kotlin.random.Random
 @Service
 class PortForwardService(
     private val repository: PortForwardRepository,
-    private val lock: PortForwardLock,
+    private val advisoryLock: AdvisoryLock,
     private val networkInfraClient: NetworkInfraClient,
     private val properties: PortForwardProperties,
     private val defaultPortPolicy: DefaultPortPolicy,
@@ -68,7 +68,7 @@ class PortForwardService(
         // 삭제 중·정지된 VM의 IP는 회수될 수 있어, 그 앞으로 외부 포트를 열지 않는다
         if (vm.status != VmStatus.ACTIVE) throw BusinessException(ErrorCode.CONFLICT)
 
-        lock.lock(vm.id)
+        advisoryLock.lock("network:port-forwards:${vm.id}")
         val used = repository.countByVmIdAndKind(vm.id, PortForwardKind.CUSTOM)
         if (used >= properties.customLimit) {
             throw BusinessException(
@@ -117,7 +117,7 @@ class PortForwardService(
         vm: Vm,
         portForward: PortForward,
     ) {
-        lock.lock(vm.id)
+        advisoryLock.lock("network:port-forwards:${vm.id}")
         repository.delete(portForward)
         repository.flush()
 
@@ -137,7 +137,7 @@ class PortForwardService(
      */
     @Transactional
     fun restoreDefaults(vm: Vm): RestoreDefaultsResponse {
-        lock.lock(vm.id)
+        advisoryLock.lock("network:port-forwards:${vm.id}")
         val present = repository.findAllByVmIdOrderByCreatedAtAscIdAsc(vm.id).map { it.kind }.toSet()
         val missing = DEFAULT_KINDS.filterNot { it in present }
         if (missing.isEmpty()) return RestoreDefaultsResponse(restored = 0, items = emptyList())
@@ -173,7 +173,7 @@ class PortForwardService(
         defaults: List<DefaultPortForward>,
     ): List<PortForward> {
         require(defaults.map { it.kind }.toSet().size == defaults.size) { "같은 종류의 기본 포트가 겹칩니다." }
-        lock.lock(vm.id)
+        advisoryLock.lock("network:port-forwards:${vm.id}")
         return repository.saveAllAndFlush(
             defaults.map {
                 PortForward.createDefault(

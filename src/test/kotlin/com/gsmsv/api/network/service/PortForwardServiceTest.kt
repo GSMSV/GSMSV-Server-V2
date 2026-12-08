@@ -3,6 +3,7 @@ package com.gsmsv.api.network.service
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.infra.network.FakeNetworkInfraClient
 import com.gsmsv.api.infra.network.PortProtocol
 import com.gsmsv.api.infra.network.VmPortRule
@@ -11,7 +12,6 @@ import com.gsmsv.api.network.domain.PortForward
 import com.gsmsv.api.network.domain.PortForwardKind
 import com.gsmsv.api.network.domain.PortForwardProtocol
 import com.gsmsv.api.network.domain.SyncStatus
-import com.gsmsv.api.network.repository.PortForwardLock
 import com.gsmsv.api.network.repository.PortForwardRepository
 import com.gsmsv.api.vm.domain.Vm
 import io.mockk.Runs
@@ -31,7 +31,7 @@ import kotlin.test.assertTrue
 
 class PortForwardServiceTest {
     private val repository = mockk<PortForwardRepository>()
-    private val lock = mockk<PortForwardLock>(relaxed = true)
+    private val lock = mockk<AdvisoryLock>(relaxed = true)
     private val infraClient = FakeNetworkInfraClient()
     private val properties = PortForwardProperties(publicHost = "vm.example.com", customPortMin = 40000, customPortMax = 40009)
     private val defaultPortPolicy = mockk<DefaultPortPolicy>()
@@ -77,7 +77,7 @@ class PortForwardServiceTest {
 
         val response = service.create(vm, 8080, PortForwardProtocol.TCP, "203.0.113.5", "개발용")
 
-        verify { lock.lock(vm.id) }
+        verify { lock.lock("network:port-forwards:${vm.id}") }
         assertTrue(response.id.matches(Regex("^port-[0-9a-hjkmnp-tv-z]{8}$")))
         assertTrue(response.externalPort in 40000..40009)
         assertEquals(8080, response.internalPort)
@@ -211,7 +211,7 @@ class PortForwardServiceTest {
                 ),
             )
 
-        verify { lock.lock(vm.id) }
+        verify { lock.lock("network:port-forwards:${vm.id}") }
         assertEquals(listOf(PortForwardKind.SSH, PortForwardKind.HTTP), saved.map { it.kind })
         assertTrue(saved.all { it.protocol == PortForwardProtocol.TCP && it.syncStatus == SyncStatus.PENDING })
     }
@@ -235,7 +235,7 @@ class PortForwardServiceTest {
 
         service.delete(vm, custom)
 
-        verify { lock.lock(vm.id) }
+        verify { lock.lock("network:port-forwards:${vm.id}") }
         assertEquals(listOf(ssh), rows)
         assertEquals(listOf(VmPortRule("port-5q8w3n7z", 20022, 22, PortProtocol.TCP, null)), infraClient.currentPorts(vm.id))
         assertEquals(SyncStatus.SYNCED, ssh.syncStatus)

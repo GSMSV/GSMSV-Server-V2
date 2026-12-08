@@ -5,10 +5,10 @@ import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.ResourceType
 import com.gsmsv.api.global.grn.SubResourceType
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.network.domain.PortForward
 import com.gsmsv.api.network.domain.PortForwardKind
 import com.gsmsv.api.network.domain.PortForwardProtocol
-import com.gsmsv.api.network.repository.PortForwardLock
 import com.gsmsv.api.network.repository.PortForwardRepository
 import com.gsmsv.api.user.domain.User
 import com.gsmsv.api.user.repository.UserRepository
@@ -34,7 +34,7 @@ class PortForwardPersistenceTest
     @Autowired
     constructor(
         private val repository: PortForwardRepository,
-        private val lock: PortForwardLock,
+        private val advisoryLock: AdvisoryLock,
         private val vmRepository: VmRepository,
         private val userRepository: UserRepository,
     ) {
@@ -105,8 +105,8 @@ class PortForwardPersistenceTest
 
         @Test
         fun `포트 잠금은 같은 트랜잭션에서 다시 잡아도 막히지 않는다`() {
-            lock.lock("vm-k3m9x2p7q4ta")
-            lock.lock("vm-k3m9x2p7q4ta")
+            advisoryLock.lock("network:port-forwards:vm-k3m9x2p7q4ta")
+            advisoryLock.lock("network:port-forwards:vm-k3m9x2p7q4ta")
         }
 
         private fun custom(
