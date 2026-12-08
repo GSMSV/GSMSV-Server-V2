@@ -84,12 +84,12 @@ class DomainService(
     }
 
     /**
-     * 서브도메인이나 내부 포트를 바꾸고 라우트 전체를 Go에 다시 반영한다 (5.12). 보내지 않은 칸은 그대로 둔다.
+     * 서브도메인이나 내부 포트를 바꾸고 라우트 전체를 Go에 다시 반영한다 (5.12). 보내지 않았거나 `null`인 칸은 그대로 둔다.
      * [domain]은 하위 자원 로더(부모 VM GRN + 도메인 id)를 통과한 값이다. 서브도메인을 바꿔도 id는 그대로다.
      *
      * 바뀐 게 없으면 반영하지 않고 지금 값을 돌려준다. 반영에 실패하면 트랜잭션이 되돌아가 수정 전 값이 남는다.
      *
-     * @throws BusinessException 예약어는 400 `VALIDATION_FAILED`, 다른 도메인이 쓰는 서브도메인이면 409 `ALREADY_EXISTS`,
+     * @throws BusinessException 바꿀 칸이 없거나 예약어면 400 `VALIDATION_FAILED`, 다른 도메인이 쓰는 서브도메인이면 409 `ALREADY_EXISTS`,
      *   반영 실패는 502·503
      */
     @Transactional
@@ -98,6 +98,13 @@ class DomainService(
         subdomain: String?,
         internalPort: Int?,
     ): UpdateDomainResponse {
+        // `{}`뿐 아니라 모든 칸이 null인 본문도 막는다. 두 칸 모두 지울 수 없는 값이라 null은 "보내지 않음"이다
+        if (subdomain == null && internalPort == null) {
+            throw BusinessException(
+                ErrorCode.VALIDATION_FAILED,
+                details = mapOf("fields" to listOf(FieldErrorDetail("subdomain", "서브도메인이나 내부 포트 중 하나는 보내야 합니다."))),
+            )
+        }
         subdomain?.let(::requireNotReserved)
         routeLock.lock()
         // 자기 자신의 서브도메인을 그대로 보낸 경우는 겹침이 아니다

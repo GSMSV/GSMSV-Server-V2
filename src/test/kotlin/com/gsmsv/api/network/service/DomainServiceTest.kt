@@ -242,6 +242,17 @@ class DomainServiceTest {
     }
 
     @Test
+    fun `바꿀 칸이 하나도 없으면 잠그기 전에 400 VALIDATION_FAILED다`() {
+        val domain = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080)
+
+        val error = assertThrows<BusinessException> { service.update(domain, null, null) }
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
+        verify(exactly = 0) { routeLock.lock() }
+        assertTrue(infraClient.routeSyncCalls.isEmpty())
+    }
+
+    @Test
     fun `예약어로 바꾸면 잠그기 전에 400 VALIDATION_FAILED다`() {
         val error = assertThrows<BusinessException> { service.update(HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080), "admin", null) }
 

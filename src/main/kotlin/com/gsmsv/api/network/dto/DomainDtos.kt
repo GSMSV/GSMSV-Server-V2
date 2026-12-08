@@ -18,7 +18,7 @@ data class CreateDomainRequest(
     val internalPort: Int?,
 )
 
-/** 5.12 요청. 두 칸 모두 선택이고, 보낸 칸만 바꾼다. 규칙은 5.11과 같다 */
+/** 5.12 요청. 두 칸 모두 선택이고, 보낸 칸만 바꾼다. `null`은 보내지 않은 것으로 본다. 형식 규칙은 5.11과 같다 */
 data class UpdateDomainRequest(
     @field:Size(min = 1, max = 63)
     @field:Pattern(regexp = "^[a-z0-9-]+$", message = "영문 소문자·숫자·하이픈(-)만 쓸 수 있습니다.")
