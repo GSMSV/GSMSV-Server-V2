@@ -34,6 +34,7 @@ class DatabaseProvisionPollerTest {
     private val cipherProvider = mockk<ObjectProvider<DatabasePasswordCipher>>()
     private val provisioner = mockk<SharedDatabaseProvisioner>(relaxed = true)
     private val provisionerProvider = mockk<ObjectProvider<SharedDatabaseProvisioner>>()
+    private val recoveryService = mockk<DeletedDatabaseRecoveryService>(relaxed = true)
     private val jdbc = mockk<JdbcTemplate>()
     private val poller =
         DatabaseProvisionPoller(
@@ -43,6 +44,7 @@ class DatabaseProvisionPollerTest {
             repository,
             cipherProvider,
             provisionerProvider,
+            recoveryService,
             jdbc,
             mockk<PlatformTransactionManager>(relaxed = true),
         )
@@ -70,6 +72,27 @@ class DatabaseProvisionPollerTest {
             operations.finishWithoutJob(OPERATION_ID, null)
         }
         assertEquals("encrypted", database.passwordEncrypted)
+    }
+
+    @Test
+    fun `database를 만든 뒤 성공을 기록하기 전에 되살리기 백업을 넣는다`() {
+        poller.poll()
+
+        verifyOrder {
+            provisioner.create(DB_ID, any(), any())
+            recoveryService.fillFromBackup(database)
+            operations.finishWithoutJob(OPERATION_ID, null)
+        }
+    }
+
+    @Test
+    fun `되살리기 백업을 넣지 못하면 OPERATION_FAILED로 마무리해 완료 처리가 database를 지우게 한다`() {
+        every { recoveryService.fillFromBackup(database) } throws IllegalStateException("mysql 실패")
+
+        poller.poll()
+
+        verify { operations.finishWithoutJob(OPERATION_ID, match { it.code == "OPERATION_FAILED" }) }
+        verify(exactly = 0) { operations.finishWithoutJob(OPERATION_ID, null) }
     }
 
     @Test
