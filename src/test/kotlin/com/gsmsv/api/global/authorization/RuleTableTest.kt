@@ -25,6 +25,7 @@ class RuleTableTest {
             Action.ADMIN_TEAM_REJECT,
             Action.VIEW_INFRA,
             Action.VIEW_AUDIT_LOG,
+            Action.ADMIN_RECOVER_DATABASE,
             Action.EXPIRE_SUSPEND,
             Action.EXPIRE_DELETE,
         )
