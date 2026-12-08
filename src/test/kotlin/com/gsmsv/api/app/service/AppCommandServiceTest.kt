@@ -5,7 +5,6 @@ import com.gsmsv.api.app.domain.AppOwnerType
 import com.gsmsv.api.app.dto.CreateAppResponse
 import com.gsmsv.api.app.repository.AppCellRepository
 import com.gsmsv.api.app.repository.AppEnvironmentRepository
-import com.gsmsv.api.app.repository.AppQuotaLock
 import com.gsmsv.api.app.repository.AppRepository
 import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.database.service.LinkedDatabaseExtender
@@ -21,6 +20,7 @@ import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.lifecycle.SYSTEM_OPERATION_CREATOR
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
 import com.gsmsv.api.notification.domain.NotificationCategory
@@ -47,7 +47,7 @@ import kotlin.test.assertTrue
 
 class AppCommandServiceTest {
     private val repository = mockk<AppRepository>()
-    private val quotaLock = mockk<AppQuotaLock>(relaxed = true)
+    private val quotaLock = mockk<AdvisoryLock>(relaxed = true)
     private val userService = mockk<UserService>()
     private val permissionsResolver = mockk<PermissionsResolver>()
     private val environments = mockk<AppEnvironmentRepository>()
@@ -316,7 +316,7 @@ class AppCommandServiceTest {
         val response = service.createTeamApp(user, team, "앱")
         val saved = slot<App>()
         verify { repository.countByOwnerTypeAndOwnerId(AppOwnerType.TEAM, TEAM_ID) }
-        verify { quotaLock.lock(AppOwnerType.TEAM, TEAM_ID) }
+        verify { quotaLock.lock("app:quota:TEAM:$TEAM_ID") }
         verify { repository.save(capture(saved)) }
 
         assertEquals(Owner.Team(TEAM_ID), saved.captured.owner)

@@ -10,7 +10,6 @@ import com.gsmsv.api.app.domain.AppServiceType
 import com.gsmsv.api.app.dto.CellDetailResponse
 import com.gsmsv.api.app.dto.UpdateCellRequest
 import com.gsmsv.api.app.repository.AppCellRepository
-import com.gsmsv.api.app.repository.AppQuotaLock
 import com.gsmsv.api.audit.domain.AuditEventType
 import com.gsmsv.api.audit.service.AuditRecorder
 import com.gsmsv.api.database.domain.Database
@@ -21,6 +20,7 @@ import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.json.Patchable
+import com.gsmsv.api.global.lock.AdvisoryLock
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -35,7 +35,7 @@ import kotlin.test.assertTrue
 class AppCellCommandServiceTest {
     private val queryService = mockk<AppCellQueryService>()
     private val cellRepository = mockk<AppCellRepository>()
-    private val quotaLock = mockk<AppQuotaLock>(relaxed = true)
+    private val quotaLock = mockk<AdvisoryLock>(relaxed = true)
     private val quotaService = mockk<AppQuotaService>()
     private val databaseManageService = mockk<DatabaseManageService>()
     private val permissionsResolver = mockk<PermissionsResolver>()
@@ -112,7 +112,7 @@ class AppCellCommandServiceTest {
 
         assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
         verify(exactly = 0) { cellRepository.findForUpdate(any()) }
-        verify(exactly = 0) { quotaLock.lock(any(), any()) }
+        verify(exactly = 0) { quotaLock.lock(any()) }
     }
 
     @Test

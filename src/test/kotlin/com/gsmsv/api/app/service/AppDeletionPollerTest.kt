@@ -8,6 +8,7 @@ import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.SystemActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.operation.config.OperationProperties
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationType
@@ -16,7 +17,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.jupiter.api.Test
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
 import java.time.Clock
 import java.time.Duration
@@ -28,7 +28,7 @@ class AppDeletionPollerTest {
     private val loader = mockk<ServiceResourceLoader>()
     private val reader = mockk<AppResourceReader>()
     private val commands = mockk<AppCommandService>(relaxed = true)
-    private val jdbc = mockk<JdbcTemplate>()
+    private val advisoryLock = mockk<AdvisoryLock>()
     private val poller =
         AppDeletionPoller(
             operations,
@@ -36,7 +36,7 @@ class AppDeletionPollerTest {
             reader,
             commands,
             OperationProperties(localTimeout = TIMEOUT),
-            jdbc,
+            advisoryLock,
             mockk<PlatformTransactionManager>(relaxed = true),
             Clock.fixed(NOW, ZoneOffset.UTC),
         )
@@ -45,7 +45,7 @@ class AppDeletionPollerTest {
 
     @Test
     fun `대기 중인 앱 삭제 작업은 앱을 지운 뒤 완료한다`() {
-        every { jdbc.queryForObject(any<String>(), Boolean::class.java, any()) } returns true
+        every { advisoryLock.tryLock(any()) } returns true
         every { operations.pendingLocal(OperationType.APP_DELETE) } returns listOf(operation)
         every { loader.load(SystemActor, GRN, Action.DELETE, reader) } returns app
 
@@ -59,7 +59,7 @@ class AppDeletionPollerTest {
 
     @Test
     fun `삭제가 실패하면 완료하지 않고 다음 실행에서 재시도한다`() {
-        every { jdbc.queryForObject(any<String>(), Boolean::class.java, any()) } returns true
+        every { advisoryLock.tryLock(any()) } returns true
         every { operations.pendingLocal(OperationType.APP_DELETE) } returns listOf(operation)
         every { loader.load(SystemActor, GRN, Action.DELETE, reader) } returns app
         every { commands.finishDeletion(app) } throws IllegalStateException("실패") andThen Unit
@@ -72,7 +72,7 @@ class AppDeletionPollerTest {
 
     @Test
     fun `다른 인스턴스가 잠금을 얻으면 삭제하지 않는다`() {
-        every { jdbc.queryForObject(any<String>(), Boolean::class.java, any()) } returns false
+        every { advisoryLock.tryLock(any()) } returns false
 
         poller.poll()
 
@@ -82,7 +82,7 @@ class AppDeletionPollerTest {
 
     @Test
     fun `한도 시간 안에서 실패하면 마무리하지 않고 다시 시도한다`() {
-        every { jdbc.queryForObject(any<String>(), Boolean::class.java, any()) } returns true
+        every { advisoryLock.tryLock(any()) } returns true
         every { operations.pendingLocal(OperationType.APP_DELETE) } returns listOf(startedAt(NOW.minus(TIMEOUT).plusSeconds(1)))
         every { loader.load(SystemActor, GRN, Action.DELETE, reader) } returns app
         every { commands.finishDeletion(app) } throws IllegalStateException("실패")
@@ -94,7 +94,7 @@ class AppDeletionPollerTest {
 
     @Test
     fun `등록 뒤 한도 시간이 지나도 실패하면 다시 시도할 수 있는 실패로 마무리한다`() {
-        every { jdbc.queryForObject(any<String>(), Boolean::class.java, any()) } returns true
+        every { advisoryLock.tryLock(any()) } returns true
         every { operations.pendingLocal(OperationType.APP_DELETE) } returns listOf(startedAt(NOW.minus(TIMEOUT)))
         every { loader.load(SystemActor, GRN, Action.DELETE, reader) } returns app
         every { commands.finishDeletion(app) } throws IllegalStateException("실패")
@@ -107,7 +107,7 @@ class AppDeletionPollerTest {
 
     @Test
     fun `로더가 대상을 돌려주지 않으면 한도 시간 전이어도 바로 실패로 마무리한다`() {
-        every { jdbc.queryForObject(any<String>(), Boolean::class.java, any()) } returns true
+        every { advisoryLock.tryLock(any()) } returns true
         every { operations.pendingLocal(OperationType.APP_DELETE) } returns listOf(operation)
         every { loader.load(SystemActor, GRN, Action.DELETE, reader) } throws BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
 

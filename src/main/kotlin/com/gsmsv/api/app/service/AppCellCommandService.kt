@@ -8,7 +8,6 @@ import com.gsmsv.api.app.domain.AppServiceType
 import com.gsmsv.api.app.dto.UpdateCellRequest
 import com.gsmsv.api.app.dto.UpdateCellResponse
 import com.gsmsv.api.app.repository.AppCellRepository
-import com.gsmsv.api.app.repository.AppQuotaLock
 import com.gsmsv.api.audit.domain.AuditEventType
 import com.gsmsv.api.audit.service.AuditRecorder
 import com.gsmsv.api.database.service.DatabaseManageService
@@ -19,6 +18,7 @@ import com.gsmsv.api.global.authorization.PermissionsResolver
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.global.response.FieldErrorDetail
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -28,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional
 class AppCellCommandService(
     private val queryService: AppCellQueryService,
     private val cellRepository: AppCellRepository,
-    private val quotaLock: AppQuotaLock,
+    private val advisoryLock: AdvisoryLock,
     private val quotaService: AppQuotaService,
     private val databaseManageService: DatabaseManageService,
     private val permissionsResolver: PermissionsResolver,
@@ -56,7 +56,7 @@ class AppCellCommandService(
         val togglingAlwaysOnUp = request.alwaysOn == true && !cell.alwaysOn
         if (request.memoryMb != null || togglingAlwaysOnUp) {
             val ownerType = if (app.owner is Owner.User) AppOwnerType.USER else AppOwnerType.TEAM
-            quotaLock.lock(ownerType, app.owner.id)
+            advisoryLock.lock("app:quota:${ownerType.name}:${app.owner.id}")
             val usage = quotaUsageOf(app.owner)
             request.memoryMb?.let { newValue ->
                 val newTotal = usage.memoryUsedMib - cell.memoryMb + newValue

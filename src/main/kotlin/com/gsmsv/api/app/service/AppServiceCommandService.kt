@@ -16,7 +16,6 @@ import com.gsmsv.api.app.dto.ServiceOperationResource
 import com.gsmsv.api.app.dto.UpdateServiceRequest
 import com.gsmsv.api.app.dto.UpdateServiceResponse
 import com.gsmsv.api.app.repository.AppCellRepository
-import com.gsmsv.api.app.repository.AppQuotaLock
 import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.app.repository.AppServiceRepository
 import com.gsmsv.api.app.repository.AppServiceResourceReader
@@ -34,6 +33,7 @@ import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.SubResourceType
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.global.response.ConfirmationHeaders
 import com.gsmsv.api.global.response.FieldErrorDetail
 import com.gsmsv.api.operation.domain.OperationType
@@ -53,7 +53,7 @@ class AppServiceCommandService(
     private val serviceReader: AppServiceResourceReader,
     private val queryService: AppServiceQueryService,
     private val teamService: TeamService,
-    private val quotaLock: AppQuotaLock,
+    private val advisoryLock: AdvisoryLock,
     private val quotaService: AppQuotaService,
     private val serviceRepository: AppServiceRepository,
     private val cellRepository: AppCellRepository,
@@ -83,7 +83,7 @@ class AppServiceCommandService(
         val source = resolveSource(app.owner, request.source)
 
         val ownerType = if (app.owner is Owner.User) AppOwnerType.USER else AppOwnerType.TEAM
-        quotaLock.lock(ownerType, app.owner.id)
+        advisoryLock.lock("app:quota:${ownerType.name}:${app.owner.id}")
 
         val serviceCount = serviceRepository.countByAppId(app.id)
         if (serviceCount >= AppQuota.SERVICES_PER_APP) {

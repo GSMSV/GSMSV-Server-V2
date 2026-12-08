@@ -5,11 +5,12 @@ import com.gsmsv.api.app.repository.AppServiceResourceReader
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.SubResourceLoader
 import com.gsmsv.api.global.authorization.SystemActor
+import com.gsmsv.api.global.lock.AdvisoryLock
+import com.gsmsv.api.global.lock.PollLockKey
 import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.service.OperationService
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
@@ -26,7 +27,7 @@ class AppServiceDeletionPoller(
     private val appReader: AppResourceReader,
     private val serviceReader: AppServiceResourceReader,
     private val appServiceCommandService: AppServiceCommandService,
-    private val jdbcTemplate: JdbcTemplate,
+    private val advisoryLock: AdvisoryLock,
     transactionManager: PlatformTransactionManager,
 ) {
     private val lockTransaction = TransactionTemplate(transactionManager)
@@ -38,7 +39,7 @@ class AppServiceDeletionPoller(
     @Scheduled(fixedDelayString = "\${gsmsv.operation.job-poll-interval:PT2S}")
     fun poll() {
         lockTransaction.executeWithoutResult {
-            val locked = jdbcTemplate.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean::class.java, POLL_LOCK_KEY)
+            val locked = advisoryLock.tryLock(PollLockKey.APP_SERVICE_DELETION)
             if (locked == true) {
                 for (operation in operationService.pendingLocal(OperationType.SERVICE_DELETE)) {
                     try {
@@ -60,9 +61,5 @@ class AppServiceDeletionPoller(
                 }
             }
         }
-    }
-
-    private companion object {
-        const val POLL_LOCK_KEY = 7_770_081L
     }
 }

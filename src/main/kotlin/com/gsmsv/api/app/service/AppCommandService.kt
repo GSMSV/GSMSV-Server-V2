@@ -5,7 +5,6 @@ import com.gsmsv.api.app.domain.AppOwnerType
 import com.gsmsv.api.app.dto.CreateAppResponse
 import com.gsmsv.api.app.repository.AppCellRepository
 import com.gsmsv.api.app.repository.AppEnvironmentRepository
-import com.gsmsv.api.app.repository.AppQuotaLock
 import com.gsmsv.api.app.repository.AppRepository
 import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.database.service.LinkedDatabaseExtender
@@ -23,6 +22,7 @@ import com.gsmsv.api.global.grn.ResourceType
 import com.gsmsv.api.global.lifecycle.LifecycleStatus
 import com.gsmsv.api.global.lifecycle.ResourceLifetime
 import com.gsmsv.api.global.lifecycle.SYSTEM_OPERATION_CREATOR
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.global.response.ConfirmationHeaders
 import com.gsmsv.api.global.response.FieldErrorDetail
 import com.gsmsv.api.global.security.AuthenticatedUser
@@ -46,7 +46,7 @@ import java.time.Instant
 @Service
 class AppCommandService(
     private val appRepository: AppRepository,
-    private val quotaLock: AppQuotaLock,
+    private val advisoryLock: AdvisoryLock,
     private val userService: UserService,
     private val permissionsResolver: PermissionsResolver,
     private val environmentRepository: AppEnvironmentRepository,
@@ -189,7 +189,7 @@ class AppCommandService(
             )
         }
         val ownerType = if (owner is Owner.User) AppOwnerType.USER else AppOwnerType.TEAM
-        quotaLock.lock(ownerType, owner.id)
+        advisoryLock.lock("app:quota:${ownerType.name}:${owner.id}")
         if (appRepository.countByOwnerTypeAndOwnerId(ownerType, owner.id) >= limit) {
             throw BusinessException(ErrorCode.APP_QUOTA_EXCEEDED)
         }

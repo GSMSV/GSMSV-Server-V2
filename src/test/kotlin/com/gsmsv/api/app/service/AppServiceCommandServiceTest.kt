@@ -14,7 +14,6 @@ import com.gsmsv.api.app.dto.ServiceDetailResponse
 import com.gsmsv.api.app.dto.SubdomainAvailabilityResponse
 import com.gsmsv.api.app.dto.UpdateServiceRequest
 import com.gsmsv.api.app.repository.AppCellRepository
-import com.gsmsv.api.app.repository.AppQuotaLock
 import com.gsmsv.api.app.repository.AppRepository
 import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.app.repository.AppServiceRepository
@@ -34,6 +33,7 @@ import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.json.Patchable
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.service.OperationService
@@ -61,7 +61,7 @@ class AppServiceCommandServiceTest {
     private val serviceReader = AppServiceResourceReader(serviceRepository)
     private val queryService = mockk<AppServiceQueryService>()
     private val teamService = mockk<TeamService>()
-    private val quotaLock = mockk<AppQuotaLock>(relaxed = true)
+    private val quotaLock = mockk<AdvisoryLock>(relaxed = true)
     private val quotaService = mockk<AppQuotaService>()
     private val cellRepository = mockk<AppCellRepository>()
     private val githubConnectionQueryService = mockk<GithubConnectionQueryService>()
