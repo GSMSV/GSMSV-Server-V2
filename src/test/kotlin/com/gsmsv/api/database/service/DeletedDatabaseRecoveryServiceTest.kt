@@ -19,6 +19,7 @@ import com.gsmsv.api.global.authorization.SystemActor
 import com.gsmsv.api.global.authorization.TeamLoader
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.security.Role
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.service.OperationService
@@ -101,6 +102,22 @@ class DeletedDatabaseRecoveryServiceTest {
         assertEquals("db.create", response.operation.type)
         assertEquals("grn:$OWNER:${recovered.id}", response.resource.grn)
         assertEquals("creating", response.resource.status)
+    }
+
+    @Test
+    fun `사용 기간은 요청한 관리자가 아니라 소유자 기준이라 관리자 개인 소유면 31일이다`() {
+        every { userService.findById(OWNER) } returns user(deletedAt = null, role = Role.ADMIN)
+
+        service.beginRecovery(actor, LoadedSubResource(deletedDatabase(Owner.User(OWNER)), backup()), null, null, ADMIN)
+
+        assertEquals(now.plus(Duration.ofDays(31)), saved.captured.expiresAt)
+    }
+
+    @Test
+    fun `원래 소유자와 같은 owner를 보내면 보내지 않은 것과 같다`() {
+        service.beginRecovery(actor, LoadedSubResource(deletedDatabase(Owner.User(OWNER)), backup()), null, OWNER, ADMIN)
+
+        assertEquals(Owner.User(OWNER), saved.captured.owner)
     }
 
     @Test
@@ -239,7 +256,13 @@ class DeletedDatabaseRecoveryServiceTest {
     private fun backup() =
         DatabaseBackup(BACKUP_ID, DELETED_ID, DatabaseBackupKind.DAILY, 1, "k.sql.gz", now.minus(Duration.ofDays(3)), now)
 
-    private fun user(deletedAt: Instant?) = mockk<User> { every { this@mockk.deletedAt } returns deletedAt }
+    private fun user(
+        deletedAt: Instant?,
+        role: Role = Role.USER,
+    ) = mockk<User> {
+        every { this@mockk.deletedAt } returns deletedAt
+        every { this@mockk.role } returns role
+    }
 
     private fun team(
         id: String,

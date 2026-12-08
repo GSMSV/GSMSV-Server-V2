@@ -12,6 +12,7 @@ import com.gsmsv.api.global.authorization.TeamLoader
 import com.gsmsv.api.global.grn.Grn
 import com.gsmsv.api.global.grn.IdParser
 import com.gsmsv.api.global.grn.IdPattern
+import com.gsmsv.api.global.idempotency.Idempotent
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.CurrentUser
 import com.gsmsv.api.operation.dto.OperationAcceptedResponse
@@ -37,9 +38,10 @@ class AdminDatabaseController(
 ) {
     /**
      * 11.12 삭제된 DB 백업 되살리기. 관리자만 한다. 경로는 삭제된 DB의 원래 GRN이고, 삭제된 행 전용 조회로 같은 로더를 지난다.
-     * `backup_file`이 그 DB의 백업이 아니면 로더가 404를 낸다.
+     * `backup_file`이 그 DB의 백업이 아니면 로더가 404를 낸다. 새 id로 만들므로 같은 요청을 두 번 받지 않도록 멱등 키를 받는다.
      */
     @RequirePermission(Action.ADMIN_RECOVER_DATABASE)
+    @Idempotent
     @PostMapping("/{grn}/restore")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun restore(

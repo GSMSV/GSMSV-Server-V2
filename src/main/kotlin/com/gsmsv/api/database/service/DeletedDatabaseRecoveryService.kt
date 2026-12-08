@@ -22,6 +22,7 @@ import com.gsmsv.api.global.grn.GrnParser
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.ResourceType
 import com.gsmsv.api.global.response.FieldErrorDetail
+import com.gsmsv.api.global.security.Role
 import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.dto.OperationAcceptedResponse
 import com.gsmsv.api.operation.service.OperationService
@@ -85,7 +86,7 @@ class DeletedDatabaseRecoveryService(
         provisionerProvider.requireAvailable()
 
         val owner = resolveOwner(actor, deleted.owner, targetTeam, targetUserId)
-        val lifetime = if (owner is Owner.User) DatabaseProvisionService.PERSONAL_LIFETIME else DatabaseProvisionService.TEAM_LIFETIME
+        val lifetime = lifetimeOf(owner)
         val recovered =
             Database.create(
                 id = IdGenerator.resourceId(ResourceType.DATABASE),
@@ -144,6 +145,25 @@ class DeletedDatabaseRecoveryService(
         if (targetUserId != null && !exists(actor, requested)) throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
         return requested
     }
+
+    /**
+     * 사용 기간은 되살린 DB의 소유자 기준이다 (개인 14일, 팀 31일, 소유자가 관리자인 개인 DB는 31일).
+     * 요청자는 언제나 관리자라 발급(7.2)처럼 요청자 역할로 정하면 일반 사용자의 DB도 31일이 된다
+     */
+    private fun lifetimeOf(owner: Owner): Duration =
+        when (owner) {
+            is Owner.Team -> {
+                DatabaseProvisionService.TEAM_LIFETIME
+            }
+
+            is Owner.User -> {
+                if (userService.findById(owner.id)?.role == Role.ADMIN) {
+                    DatabaseProvisionService.TEAM_LIFETIME
+                } else {
+                    DatabaseProvisionService.PERSONAL_LIFETIME
+                }
+            }
+        }
 
     // 탈퇴한 사용자, 해체 중이거나 해체된 팀은 없는 소유자로 본다
     private fun exists(
