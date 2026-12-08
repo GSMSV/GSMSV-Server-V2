@@ -5,6 +5,7 @@ import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.SystemActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.network.service.DomainService
+import com.gsmsv.api.network.service.FirewallRuleService
 import com.gsmsv.api.network.service.PortForwardService
 import com.gsmsv.api.notification.domain.NotificationCategory
 import com.gsmsv.api.notification.service.NotificationMessage
@@ -33,6 +34,7 @@ class VmDeleteCompletionHandler(
     private val vmReader: VmResourceReader,
     private val domainService: DomainService,
     private val portForwardService: PortForwardService,
+    private val firewallRuleService: FirewallRuleService,
     private val notificationSender: NotificationSender,
     private val clock: Clock = Clock.systemUTC(),
 ) : OperationCompletionHandler {
@@ -55,6 +57,8 @@ class VmDeleteCompletionHandler(
             // 서브도메인·외부 포트를 다시 쓸 수 있게 기록을 지운다. 라우트·포트 룰은 삭제를 맡기기 전에 이미 회수했다
             domainService.removeAllOf(vm)
             portForwardService.removeAllOf(vm)
+            // 방화벽은 가상화 서버에서 VM과 함께 사라지므로 Go에 따로 보내지 않고 기록만 지운다
+            firewallRuleService.removeAllOf(vm)
             notificationSender.send(
                 vm.owner,
                 NotificationMessage(NotificationCategory.DELETED, "VM을 삭제했습니다", "${vm.name} VM을 삭제했습니다.", resource),
