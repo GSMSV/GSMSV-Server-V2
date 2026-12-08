@@ -8,6 +8,7 @@ import com.gsmsv.api.global.config.QuotaProperties
 import com.gsmsv.api.global.config.ResourceQuota
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.infra.job.InfraJobAccepted
 import com.gsmsv.api.infra.vm.InfraVmResizeRequest
 import com.gsmsv.api.infra.vm.VmInfraClient
@@ -17,7 +18,6 @@ import com.gsmsv.api.operation.service.OperationService
 import com.gsmsv.api.vm.domain.Vm
 import com.gsmsv.api.vm.domain.VmPlacement
 import com.gsmsv.api.vm.dto.ResizeVmRequest
-import com.gsmsv.api.vm.repository.VmCreateLock
 import com.gsmsv.api.vm.repository.VmRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -32,7 +32,7 @@ import kotlin.test.assertEquals
 class VmResizeServiceTest {
     private val vmRepository = mockk<VmRepository> { every { saveAndFlush(any<Vm>()) } answers { firstArg() } }
     private val operationGuard = mockk<VmOperationGuard>(relaxed = true)
-    private val createLock = mockk<VmCreateLock>(relaxed = true)
+    private val createLock = mockk<AdvisoryLock>(relaxed = true)
     private val imageService = mockk<VmImageService>()
     private val vmService = mockk<VmService>()
     private val placementService = mockk<VmPlacementService>(relaxed = true)
@@ -80,7 +80,7 @@ class VmResizeServiceTest {
             // VM 잠금 → 끝나지 않은 작업 → 생성 잠금 순서다 (교착 방지)
             operationGuard.lock(vm)
             operationService.hasUnfinished(vm, VmRules.EXCLUSIVE_OPERATIONS)
-            createLock.lock()
+            createLock.lock("vm:create")
             placementService.requireCapacity(NODE, VmSpecRequest(0, 4, 0))
             vmRepository.saveAndFlush(vm)
             operationService.register(OperationType.VM_RESIZE, vm, USER_ID)

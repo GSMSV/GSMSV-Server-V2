@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component
 /**
  * VM 할당량 검사 (Contracts-V2 `policies/quota.md` 3·4장). 생성(4.3·4.4)과 사양 변경(4.12)이 같이 쓴다.
  *
- * 부르는 쪽은 [com.gsmsv.api.vm.repository.VmCreateLock]을 잡은 트랜잭션 안에서 부른다. 그래야 두 요청이 같은 여유를 함께 쓰지 못한다.
+ * 부르는 쪽은 `vm:create` 잠금([com.gsmsv.api.global.lock.AdvisoryLock])을 잡은 트랜잭션 안에서 부른다. 그래야 두 요청이 같은 여유를 함께 쓰지 못한다.
  * 개인 VM은 1인 한도, 팀 VM은 팀 할당량으로 센다. 관리자의 개인 VM은 부르는 쪽이 검사를 건너뛴다.
  */
 @Component

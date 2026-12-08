@@ -5,6 +5,7 @@ import com.gsmsv.api.global.config.QuotaProperties
 import com.gsmsv.api.global.config.ResourceQuota
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
 import com.gsmsv.api.infra.job.InfraJobAccepted
@@ -21,7 +22,6 @@ import com.gsmsv.api.vm.domain.Vm
 import com.gsmsv.api.vm.domain.VmPlacement
 import com.gsmsv.api.vm.domain.VmStatus
 import com.gsmsv.api.vm.dto.CreateVmRequest
-import com.gsmsv.api.vm.repository.VmCreateLock
 import com.gsmsv.api.vm.repository.VmRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -42,7 +42,7 @@ import kotlin.test.assertTrue
 
 class VmCommandServiceTest {
     private val vmRepository = mockk<VmRepository>()
-    private val createLock = mockk<VmCreateLock>(relaxed = true)
+    private val createLock = mockk<AdvisoryLock>(relaxed = true)
     private val vmService = mockk<VmService>()
     private val imageService = mockk<VmImageService>()
     private val placementService = mockk<VmPlacementService>()
@@ -104,7 +104,7 @@ class VmCommandServiceTest {
         assertEquals("creating", response.resource.status)
 
         verifyOrder {
-            createLock.lock()
+            createLock.lock("vm:create")
             vmService.personalUsage(USER_ID)
             placementService.place(VmSpecRequest(2, 4, 20))
             vmRepository.save(any())
@@ -168,7 +168,7 @@ class VmCommandServiceTest {
         assertEquals(ErrorCode.BELOW_MIN_SPEC, error.errorCode)
         assertEquals("ubuntu-24.04", error.details?.get("image"))
         assertEquals(mapOf("vcpu" to 1, "ram_gb" to 1, "ssd_gb" to 4), error.details?.get("min"))
-        verify(exactly = 0) { createLock.lock() }
+        verify(exactly = 0) { createLock.lock("vm:create") }
     }
 
     @Test

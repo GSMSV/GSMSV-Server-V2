@@ -6,6 +6,7 @@ import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.ResourceType
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.global.response.FieldErrorDetail
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
@@ -22,7 +23,6 @@ import com.gsmsv.api.vm.crypto.VmPasswordGenerator
 import com.gsmsv.api.vm.domain.Vm
 import com.gsmsv.api.vm.dto.CreateVmRequest
 import com.gsmsv.api.vm.dto.CreatedVmResource
-import com.gsmsv.api.vm.repository.VmCreateLock
 import com.gsmsv.api.vm.repository.VmRepository
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.stereotype.Service
@@ -43,7 +43,7 @@ import java.time.Duration
 @Service
 class VmCommandService(
     private val vmRepository: VmRepository,
-    private val createLock: VmCreateLock,
+    private val advisoryLock: AdvisoryLock,
     private val quotaGuard: VmQuotaGuard,
     private val imageService: VmImageService,
     private val placementService: VmPlacementService,
@@ -85,7 +85,7 @@ class VmCommandService(
         val spec = VmSpecRequest(request.vcpu, request.ramGb, request.ssdGb)
         VmRules.requireMinSpec(image, spec)
 
-        createLock.lock()
+        advisoryLock.lock("vm:create")
         if (checkQuota) quotaGuard.check(owner, spec)
         val placement = placementService.place(spec)
 

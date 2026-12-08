@@ -26,7 +26,7 @@ data class VmSpecRequest(
 /**
  * 새 VM을 둘 노드와 VM 번호·내부 IP를 고른다 (Contracts-V2 `policies/kotlin-go-boundary.md` 4장, `policies/quota.md` 1·6장).
  *
- * 호출하는 쪽은 [com.gsmsv.api.vm.repository.VmCreateLock]을 잡은 트랜잭션 안에서 부른다.
+ * 호출하는 쪽은 `vm:create` 잠금([com.gsmsv.api.global.lock.AdvisoryLock])을 잡은 트랜잭션 안에서 부른다.
  * 그래야 고른 번호·IP를 저장하기 전에 다른 요청이 같은 값을 고르지 않는다.
  */
 @Service

@@ -7,6 +7,7 @@ import com.gsmsv.api.global.authorization.RequestActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.infra.vm.InfraVmResizeRequest
 import com.gsmsv.api.infra.vm.VmInfraClient
 import com.gsmsv.api.operation.domain.OperationType
@@ -15,7 +16,6 @@ import com.gsmsv.api.operation.service.OperationService
 import com.gsmsv.api.vm.domain.Vm
 import com.gsmsv.api.vm.dto.CreatedVmResource
 import com.gsmsv.api.vm.dto.ResizeVmRequest
-import com.gsmsv.api.vm.repository.VmCreateLock
 import com.gsmsv.api.vm.repository.VmRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -30,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional
 class VmResizeService(
     private val vmRepository: VmRepository,
     private val operationGuard: VmOperationGuard,
-    private val createLock: VmCreateLock,
+    private val advisoryLock: AdvisoryLock,
     private val imageService: VmImageService,
     private val quotaGuard: VmQuotaGuard,
     private val placementService: VmPlacementService,
@@ -71,7 +71,7 @@ class VmResizeService(
         imageService.find(vm.image)?.let { VmRules.requireMinSpec(it, target) }
 
         // 생성과 같은 잠금으로 한도·노드 자리 검사를 한 줄로 세운다
-        createLock.lock()
+        advisoryLock.lock("vm:create")
         val increase =
             VmSpecRequest(
                 vcpu = (target.vcpu - current.vcpu).coerceAtLeast(0),
