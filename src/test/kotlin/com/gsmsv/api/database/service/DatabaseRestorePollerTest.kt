@@ -12,6 +12,7 @@ import com.gsmsv.api.global.authorization.SubResourceLoader
 import com.gsmsv.api.global.authorization.SystemActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.service.OperationService
@@ -21,7 +22,6 @@ import io.mockk.verify
 import io.mockk.verifyOrder
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.ObjectProvider
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
 import java.time.Instant
 
@@ -34,7 +34,7 @@ class DatabaseRestorePollerTest {
     private val restoreService = mockk<DatabaseRestoreService>(relaxed = true)
     private val backupService = mockk<DatabaseBackupService>(relaxed = true)
     private val backupServiceProvider = mockk<ObjectProvider<DatabaseBackupService>>()
-    private val jdbc = mockk<JdbcTemplate>()
+    private val advisoryLock = mockk<AdvisoryLock>()
     private val poller =
         DatabaseRestorePoller(
             operations,
@@ -44,7 +44,7 @@ class DatabaseRestorePollerTest {
             backupReader,
             restoreService,
             backupServiceProvider,
-            jdbc,
+            advisoryLock,
             mockk<PlatformTransactionManager>(relaxed = true),
         )
     private val database =
@@ -60,7 +60,7 @@ class DatabaseRestorePollerTest {
 
     init {
         every { backupServiceProvider.ifAvailable } returns backupService
-        every { jdbc.queryForObject(any<String>(), Boolean::class.java, any()) } returns true
+        every { advisoryLock.tryLock(any()) } returns true
         every { operations.pendingLocal(OperationType.BACKUP_RESTORE) } returns listOf(operation)
         every { loader.load(SystemActor, GRN, Action.RESTORE_BACKUP, reader) } returns database
         every {
@@ -113,7 +113,7 @@ class DatabaseRestorePollerTest {
 
     @Test
     fun `다른 인스턴스가 잠금을 잡고 있으면 복원하지 않는다`() {
-        every { jdbc.queryForObject(any<String>(), Boolean::class.java, any()) } returns false
+        every { advisoryLock.tryLock(any()) } returns false
 
         poller.poll()
 

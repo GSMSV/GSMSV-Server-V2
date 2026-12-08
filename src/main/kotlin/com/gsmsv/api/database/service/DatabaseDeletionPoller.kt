@@ -5,6 +5,8 @@ import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.SystemActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lock.AdvisoryLock
+import com.gsmsv.api.global.lock.PollLockKey
 import com.gsmsv.api.operation.config.OperationProperties
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationError
@@ -12,7 +14,6 @@ import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.service.OperationService
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
@@ -37,7 +38,7 @@ class DatabaseDeletionPoller(
     private val reader: DatabaseResourceReader,
     private val deletionService: DatabaseDeletionService,
     private val properties: OperationProperties,
-    private val jdbcTemplate: JdbcTemplate,
+    private val advisoryLock: AdvisoryLock,
     transactionManager: PlatformTransactionManager,
     private val clock: Clock = Clock.systemUTC(),
 ) {
@@ -50,7 +51,7 @@ class DatabaseDeletionPoller(
     @Scheduled(fixedDelayString = "\${gsmsv.operation.job-poll-interval:PT2S}")
     fun poll() {
         lockTransaction.executeWithoutResult {
-            val locked = jdbcTemplate.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean::class.java, POLL_LOCK_KEY)
+            val locked = advisoryLock.tryLock(PollLockKey.DATABASE_DELETION)
             if (locked == true) {
                 for (operation in operationService.pendingLocal(OperationType.DATABASE_DELETE)) {
                     process(operation)
@@ -101,9 +102,6 @@ class DatabaseDeletionPoller(
     ) : RuntimeException()
 
     private companion object {
-        // 앱 삭제 폴러(7_770_080)와 다른 키를 쓴다
-        const val POLL_LOCK_KEY = 7_770_081L
-
         val TIMED_OUT = OperationError("OPERATION_FAILED", "DB를 삭제하지 못했습니다. 잠시 뒤 다시 삭제해 주세요.", retryable = true)
         val TARGET_MISSING = OperationError("OPERATION_FAILED", "삭제할 DB를 찾지 못했습니다.", retryable = false)
     }

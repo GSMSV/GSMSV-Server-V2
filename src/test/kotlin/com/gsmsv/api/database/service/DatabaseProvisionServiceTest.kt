@@ -5,11 +5,11 @@ import com.gsmsv.api.database.domain.Database
 import com.gsmsv.api.database.domain.DatabaseEngine
 import com.gsmsv.api.database.domain.DatabaseStatus
 import com.gsmsv.api.database.dto.CreateDatabaseRequest
-import com.gsmsv.api.database.repository.DatabaseQuotaLock
 import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
 import com.gsmsv.api.operation.domain.Operation
@@ -31,7 +31,7 @@ import kotlin.test.assertTrue
 
 class DatabaseProvisionServiceTest {
     private val repository = mockk<DatabaseRepository>()
-    private val quotaLock = mockk<DatabaseQuotaLock>(relaxed = true)
+    private val quotaLock = mockk<AdvisoryLock>(relaxed = true)
     private val operations = mockk<OperationService>()
     private val usageReader = mockk<DatabaseUsageReader>()
     private val properties =
@@ -151,7 +151,7 @@ class DatabaseProvisionServiceTest {
     fun `개수 검사 전에 소유자 잠금을 먼저 잡는다`() {
         service.createPersonal(user, request)
 
-        verify { quotaLock.lock(Database.OwnerType.USER, ME) }
+        verify { quotaLock.lock("database:quota:USER:$ME") }
     }
 
     @Test
@@ -168,7 +168,7 @@ class DatabaseProvisionServiceTest {
         assertEquals(Owner.Team(TEAM_ID), saved.captured.owner)
         assertEquals("grn:$TEAM_ID:${saved.captured.id}", response.resource.grn)
         assertEquals(Instant.parse("2026-12-15T09:00:00Z"), saved.captured.expiresAt)
-        verify { quotaLock.lock(Database.OwnerType.TEAM, TEAM_ID) }
+        verify { quotaLock.lock("database:quota:TEAM:$TEAM_ID") }
     }
 
     @Test

@@ -7,7 +7,6 @@ import com.gsmsv.api.database.domain.DatabaseIsolation
 import com.gsmsv.api.database.domain.DatabaseStatus
 import com.gsmsv.api.database.dto.DatabaseOperationResource
 import com.gsmsv.api.database.provisioner.SharedDatabaseProvisioner
-import com.gsmsv.api.database.repository.DatabaseQuotaLock
 import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.global.authorization.Actor
 import com.gsmsv.api.global.authorization.Owner
@@ -16,6 +15,7 @@ import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
 import com.gsmsv.api.global.lifecycle.SYSTEM_OPERATION_CREATOR
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.global.response.ConfirmationHeaders
 import com.gsmsv.api.notification.domain.NotificationCategory
 import com.gsmsv.api.notification.service.NotificationMessage
@@ -39,7 +39,7 @@ import java.time.temporal.ChronoUnit
 @Service
 class DatabaseDeletionService(
     private val databaseRepository: DatabaseRepository,
-    private val quotaLock: DatabaseQuotaLock,
+    private val advisoryLock: AdvisoryLock,
     private val operationService: OperationService,
     private val auditRecorder: AuditRecorder,
     private val notificationSender: NotificationSender,
@@ -80,7 +80,7 @@ class DatabaseDeletionService(
             // 지난 삭제가 실패로 끝나 deleting에 남은 DB만 다시 지운다. 삭제 작업이 진행 중이면 409다 (#231)
             // 상태가 그대로라 @Version이 동시 요청을 막지 못하므로, 소유자 잠금을 잡은 뒤 진행 중인 작업을 본다
             val ownerType = if (database.owner is Owner.User) Database.OwnerType.USER else Database.OwnerType.TEAM
-            quotaLock.lock(ownerType, database.owner.id)
+            advisoryLock.lock("database:quota:${ownerType.name}:${database.owner.id}")
             if (operationService.hasUnfinished(database, setOf(OperationType.DATABASE_DELETE))) throw BusinessException(ErrorCode.CONFLICT)
         }
         // 연결이 없으면 작업이 끝날 수 없어 DB가 deleting에 묶인다. 상태를 바꾸기 전에 실패시킨다

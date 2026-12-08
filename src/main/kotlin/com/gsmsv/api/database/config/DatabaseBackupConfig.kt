@@ -8,11 +8,11 @@ import com.gsmsv.api.database.repository.DatabaseBackupRepository
 import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.database.scheduler.DatabaseBackupScheduler
 import com.gsmsv.api.database.service.DatabaseBackupService
+import com.gsmsv.api.global.lock.AdvisoryLock
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.transaction.PlatformTransactionManager
 import java.nio.file.Path
@@ -45,7 +45,7 @@ class DatabaseBackupConfig {
     @Bean
     fun databaseBackupScheduler(
         service: DatabaseBackupService,
-        jdbcTemplate: JdbcTemplate,
+        advisoryLock: AdvisoryLock,
         transactionManager: PlatformTransactionManager,
-    ) = DatabaseBackupScheduler(service, jdbcTemplate, transactionManager)
+    ) = DatabaseBackupScheduler(service, advisoryLock, transactionManager)
 }

@@ -7,12 +7,12 @@ import com.gsmsv.api.database.domain.DatabaseEngine
 import com.gsmsv.api.database.domain.DatabaseStatus
 import com.gsmsv.api.database.provisioner.FakeDatabaseProvisioner
 import com.gsmsv.api.database.provisioner.SharedDatabaseProvisioner
-import com.gsmsv.api.database.repository.DatabaseQuotaLock
 import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.notification.domain.NotificationCategory
 import com.gsmsv.api.notification.service.NotificationSender
 import com.gsmsv.api.operation.domain.Operation
@@ -33,7 +33,7 @@ import kotlin.test.assertNull
 
 class DatabaseDeletionServiceTest {
     private val repository = mockk<DatabaseRepository>()
-    private val quotaLock = mockk<DatabaseQuotaLock>(relaxed = true)
+    private val quotaLock = mockk<AdvisoryLock>(relaxed = true)
     private val operationService = mockk<OperationService>()
     private val auditRecorder = mockk<AuditRecorder>(relaxed = true)
     private val notificationSender = mockk<NotificationSender>(relaxed = true)
@@ -114,7 +114,7 @@ class DatabaseDeletionServiceTest {
         assertEquals(OPERATION_ID, response.operation.id)
         assertEquals(DatabaseStatus.DELETING, deleting.status)
         verifyOrder {
-            quotaLock.lock(Database.OwnerType.TEAM, TEAM)
+            quotaLock.lock("database:quota:TEAM:$TEAM")
             operationService.hasUnfinished(deleting, setOf(OperationType.DATABASE_DELETE))
             operationService.register(OperationType.DATABASE_DELETE, deleting, ME)
         }

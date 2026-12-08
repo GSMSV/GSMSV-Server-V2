@@ -8,6 +8,8 @@ import com.gsmsv.api.global.authorization.SubResourceLoader
 import com.gsmsv.api.global.authorization.SystemActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.lock.AdvisoryLock
+import com.gsmsv.api.global.lock.PollLockKey
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationError
 import com.gsmsv.api.operation.domain.OperationType
@@ -15,7 +17,6 @@ import com.gsmsv.api.operation.service.OperationService
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
@@ -41,7 +42,7 @@ class DatabaseRestorePoller(
     private val backupReader: DatabaseBackupResourceReader,
     private val restoreService: DatabaseRestoreService,
     private val backupServiceProvider: ObjectProvider<DatabaseBackupService>,
-    private val jdbcTemplate: JdbcTemplate,
+    private val advisoryLock: AdvisoryLock,
     transactionManager: PlatformTransactionManager,
 ) {
     private val lockTransaction = TransactionTemplate(transactionManager)
@@ -55,7 +56,7 @@ class DatabaseRestorePoller(
         // 백업 기능이 꺼져 있으면 복원 요청도 받지 않는다 (DatabaseRestoreService.beginRestore)
         val backupService = backupServiceProvider.ifAvailable ?: return
         lockTransaction.executeWithoutResult {
-            val locked = jdbcTemplate.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean::class.java, POLL_LOCK_KEY)
+            val locked = advisoryLock.tryLock(PollLockKey.DATABASE_RESTORE)
             if (locked == true) {
                 for (operation in operationService.pendingLocal(OperationType.BACKUP_RESTORE)) {
                     try {
@@ -112,9 +113,6 @@ class DatabaseRestorePoller(
     private fun <T> inStep(block: () -> T): T = checkNotNull(stepTransaction.execute { block() })
 
     private companion object {
-        // 앱 삭제(7_770_080)·DB 삭제(7_770_081) 폴러와 다른 키를 쓴다
-        const val POLL_LOCK_KEY = 7_770_082L
-
         val BACKUP_GONE = OperationError("OPERATION_FAILED", "복원할 백업이 보관 기간이 지나 지워졌습니다. 다른 백업을 골라 주세요.", retryable = false)
     }
 }

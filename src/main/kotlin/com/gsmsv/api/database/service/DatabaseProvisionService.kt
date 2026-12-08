@@ -6,7 +6,6 @@ import com.gsmsv.api.database.domain.DatabaseEngine
 import com.gsmsv.api.database.domain.DatabaseStatus
 import com.gsmsv.api.database.dto.CreateDatabaseRequest
 import com.gsmsv.api.database.dto.DatabaseOperationResource
-import com.gsmsv.api.database.repository.DatabaseQuotaLock
 import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.exception.BusinessException
@@ -14,6 +13,7 @@ import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.GrnParser
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.ResourceType
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.global.response.FieldErrorDetail
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
@@ -38,7 +38,7 @@ import java.time.Instant
 @Service
 class DatabaseProvisionService(
     private val databaseRepository: DatabaseRepository,
-    private val quotaLock: DatabaseQuotaLock,
+    private val advisoryLock: AdvisoryLock,
     private val usageReader: DatabaseUsageReader,
     private val operationService: OperationService,
     private val properties: DatabaseProperties,
@@ -79,7 +79,7 @@ class DatabaseProvisionService(
         val engine = DatabaseEngine.MYSQL
         val ownerType = if (owner is Owner.User) Database.OwnerType.USER else Database.OwnerType.TEAM
 
-        quotaLock.lock(ownerType, owner.id)
+        advisoryLock.lock("database:quota:${ownerType.name}:${owner.id}")
         // 쓰기 금지는 소유자 단위다. 사용량 조회(DatabaseQuotaService)와 같은 기준으로 공유 DB 용량을 넘었는지 본다
         val storageLimitGib = if (owner is Owner.User) properties.storageLimit.personalGib else properties.storageLimit.teamGib
         if (usageReader.ownerUsedGib(owner) > storageLimitGib) {

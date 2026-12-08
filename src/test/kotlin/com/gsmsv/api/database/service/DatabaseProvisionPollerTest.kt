@@ -9,6 +9,7 @@ import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.SystemActor
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationStage
 import com.gsmsv.api.operation.domain.OperationStatus
@@ -20,7 +21,6 @@ import io.mockk.verify
 import io.mockk.verifyOrder
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.ObjectProvider
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
 import java.time.Instant
 import kotlin.test.assertEquals
@@ -34,7 +34,7 @@ class DatabaseProvisionPollerTest {
     private val cipherProvider = mockk<ObjectProvider<DatabasePasswordCipher>>()
     private val provisioner = mockk<SharedDatabaseProvisioner>(relaxed = true)
     private val provisionerProvider = mockk<ObjectProvider<SharedDatabaseProvisioner>>()
-    private val jdbc = mockk<JdbcTemplate>()
+    private val advisoryLock = mockk<AdvisoryLock>()
     private val poller =
         DatabaseProvisionPoller(
             operations,
@@ -43,7 +43,7 @@ class DatabaseProvisionPollerTest {
             repository,
             cipherProvider,
             provisionerProvider,
-            jdbc,
+            advisoryLock,
             mockk<PlatformTransactionManager>(relaxed = true),
         )
     private val database =
@@ -51,7 +51,7 @@ class DatabaseProvisionPollerTest {
     private val operation = Operation(OPERATION_ID, OperationType.DATABASE_CREATE, GRN, database.owner, ME, Instant.now())
 
     init {
-        every { jdbc.queryForObject(any<String>(), Boolean::class.java, any()) } returns true
+        every { advisoryLock.tryLock(any()) } returns true
         every { operations.pendingLocal(OperationType.DATABASE_CREATE) } returns listOf(operation)
         every { loader.load(SystemActor, GRN, Action.VIEW, reader) } returns database
         every { repository.saveAndFlush(any<Database>()) } answers { firstArg() }
@@ -107,7 +107,7 @@ class DatabaseProvisionPollerTest {
 
     @Test
     fun `다른 인스턴스가 잠금을 잡고 있으면 만들지 않는다`() {
-        every { jdbc.queryForObject(any<String>(), Boolean::class.java, any()) } returns false
+        every { advisoryLock.tryLock(any()) } returns false
 
         poller.poll()
 

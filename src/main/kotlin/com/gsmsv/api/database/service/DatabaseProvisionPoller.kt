@@ -8,6 +8,8 @@ import com.gsmsv.api.database.repository.DatabaseRepository
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.SystemActor
+import com.gsmsv.api.global.lock.AdvisoryLock
+import com.gsmsv.api.global.lock.PollLockKey
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationError
 import com.gsmsv.api.operation.domain.OperationStatus
@@ -16,7 +18,6 @@ import com.gsmsv.api.operation.service.OperationService
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
@@ -45,7 +46,7 @@ class DatabaseProvisionPoller(
     private val databaseRepository: DatabaseRepository,
     private val cipherProvider: ObjectProvider<DatabasePasswordCipher>,
     private val provisionerProvider: ObjectProvider<SharedDatabaseProvisioner>,
-    private val jdbcTemplate: JdbcTemplate,
+    private val advisoryLock: AdvisoryLock,
     transactionManager: PlatformTransactionManager,
 ) {
     private val lockTransaction = TransactionTemplate(transactionManager)
@@ -57,7 +58,7 @@ class DatabaseProvisionPoller(
     @Scheduled(fixedDelayString = "\${gsmsv.operation.job-poll-interval:PT2S}")
     fun poll() {
         lockTransaction.executeWithoutResult {
-            val locked = jdbcTemplate.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean::class.java, POLL_LOCK_KEY)
+            val locked = advisoryLock.tryLock(PollLockKey.DATABASE_PROVISION)
             if (locked == true) {
                 for (operation in operationService.pendingLocal(OperationType.DATABASE_CREATE)) {
                     try {
@@ -117,9 +118,6 @@ class DatabaseProvisionPoller(
     private fun <T> inStep(block: () -> T): T = checkNotNull(stepTransaction.execute { block() })
 
     private companion object {
-        // 앱 삭제(7_770_080)·DB 삭제(7_770_081)·DB 복원(7_770_082) 폴러와 다른 키를 쓴다
-        const val POLL_LOCK_KEY = 7_770_083L
-
         // #208의 작업 실패 코드를 그대로 쓴다 (#223)
         val FAILED = OperationError("OPERATION_FAILED", "DB를 만들지 못했습니다. 잠시 뒤 다시 만들어 주세요.", retryable = true)
         val INTERRUPTED = OperationError("OPERATION_INTERRUPTED", "작업이 중간에 끊겼습니다. 잠시 뒤 다시 만들어 주세요.", retryable = true)
