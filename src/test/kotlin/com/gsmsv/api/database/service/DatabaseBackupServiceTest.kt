@@ -142,6 +142,18 @@ class DatabaseBackupServiceTest {
     }
 
     @Test
+    fun `대상 id를 넘기면 백업한 DB가 아니라 그 DB에 넣는다`() {
+        val buffer = ByteArrayOutputStream()
+        GZIPOutputStream(buffer).use { it.write("dump:db-aaaaaaaaaaaa".toByteArray()) }
+        storage.files["k.sql.gz"] = buffer.toByteArray()
+        val backup = DatabaseBackup("backup-aaaaaaaa", "db-aaaaaaaaaaaa", DatabaseBackupKind.DAILY, 1, "k.sql.gz", now, now)
+
+        service.restore(backup, "db-bbbbbbbbbbbb")
+
+        assertEquals("db-bbbbbbbbbbbb" to "dump:db-aaaaaaaaaaaa", dumper.restored)
+    }
+
+    @Test
     fun `만료된 백업은 파일과 기록을 함께 지운다`() {
         val expired =
             DatabaseBackup("backup-aaaaaaaa", "db-aaaaaaaaaaaa", DatabaseBackupKind.DAILY, 1, "k.sql.gz", now, now)

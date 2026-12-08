@@ -93,6 +93,14 @@ class Database(
     final var restorePreBackupId: String? = null
         private set
 
+    /**
+     * 삭제된 DB를 되살려 만든 DB일 때만 있다. 되살린 백업의 하위 자원 표기 `{삭제된 DB GRN}/{backup id}`다 (11.12).
+     * 발급 작업이 database를 만든 뒤 이 백업을 넣는다
+     */
+    @Column(name = "recovered_from", length = 64, updatable = false)
+    final var recoveredFrom: String? = null
+        private set
+
     override val owner: Owner
         get() =
             when (ownerType) {
@@ -228,6 +236,7 @@ class Database(
             engine: DatabaseEngine,
             createdBy: String,
             expiresAt: Instant,
+            recoveredFrom: String? = null,
         ): Database =
             Database(
                 id = id,
@@ -241,6 +250,6 @@ class Database(
                 engine = engine,
                 createdBy = createdBy,
                 initialExpiresAt = expiresAt,
-            )
+            ).also { it.recoveredFrom = recoveredFrom }
     }
 }

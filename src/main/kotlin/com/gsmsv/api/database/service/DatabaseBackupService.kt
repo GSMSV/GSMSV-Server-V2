@@ -84,11 +84,17 @@ class DatabaseBackupService(
         createBackup(database.id, DatabaseBackupKind.PRE_RESTORE, backupId)
     }
 
-    /** [backup] 파일로 그 DB의 database를 덮어쓴다 (7.12). 부르는 쪽이 복원 직전 백업을 먼저 남긴다 */
+    /**
+     * [backup] 파일로 [targetDatabaseId]의 database를 덮어쓴다. 기본은 백업한 그 DB다 (7.12, 부르는 쪽이 복원 직전 백업을 먼저 남긴다).
+     * 삭제된 DB를 되살릴 때(11.12)는 새로 만든 DB의 id를 넘긴다
+     */
     @Transactional(readOnly = true)
-    fun restore(backup: DatabaseBackup) {
+    fun restore(
+        backup: DatabaseBackup,
+        targetDatabaseId: String = backup.databaseId,
+    ) {
         storage.read(backup.storageKey).use { input ->
-            GZIPInputStream(input).use { dumper.restore(backup.databaseId, it) }
+            GZIPInputStream(input).use { dumper.restore(targetDatabaseId, it) }
         }
     }
 

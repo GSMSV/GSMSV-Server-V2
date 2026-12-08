@@ -99,8 +99,8 @@ class DatabaseProvisionService(
         )
     }
 
-    private companion object {
-        val PERSONAL_LIFETIME: Duration = Duration.ofDays(14)
-        val TEAM_LIFETIME: Duration = Duration.ofDays(31)
+    companion object {
+        internal val PERSONAL_LIFETIME: Duration = Duration.ofDays(14)
+        internal val TEAM_LIFETIME: Duration = Duration.ofDays(31)
     }
 }
