@@ -3,6 +3,7 @@ package com.gsmsv.api.operation.service
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.infra.job.InfraJob
 import com.gsmsv.api.infra.job.JobInfraClient
 import com.gsmsv.api.operation.config.OperationProperties
@@ -13,7 +14,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.jupiter.api.Test
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
 import java.time.Clock
 import java.time.Duration
@@ -25,20 +25,20 @@ class OperationJobPollerTest {
     private val repository = mockk<OperationRepository>()
     private val service = mockk<OperationService>(relaxed = true)
     private val client = mockk<JobInfraClient>()
-    private val jdbcTemplate = mockk<JdbcTemplate>()
+    private val advisoryLock = mockk<AdvisoryLock>()
     private val poller =
         OperationJobPoller(
             repository,
             service,
             client,
             OperationProperties(),
-            jdbcTemplate,
+            advisoryLock,
             mockk<PlatformTransactionManager>(relaxed = true),
             Clock.fixed(now, ZoneOffset.UTC),
         )
 
     private fun locked(value: Boolean) {
-        every { jdbcTemplate.queryForObject(any<String>(), Boolean::class.java, any()) } returns value
+        every { advisoryLock.tryLock(any()) } returns value
     }
 
     private fun active(

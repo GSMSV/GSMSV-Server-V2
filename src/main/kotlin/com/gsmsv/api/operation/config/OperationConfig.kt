@@ -1,5 +1,6 @@
 package com.gsmsv.api.operation.config
 
+import com.gsmsv.api.global.lock.AdvisoryLock
 import com.gsmsv.api.infra.job.JobInfraClient
 import com.gsmsv.api.operation.repository.OperationRepository
 import com.gsmsv.api.operation.service.OperationJobPoller
@@ -7,7 +8,6 @@ import com.gsmsv.api.operation.service.OperationService
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.transaction.PlatformTransactionManager
 
@@ -22,7 +22,7 @@ class OperationConfig {
         operationService: OperationService,
         jobInfraClient: JobInfraClient,
         properties: OperationProperties,
-        jdbcTemplate: JdbcTemplate,
+        advisoryLock: AdvisoryLock,
         transactionManager: PlatformTransactionManager,
-    ) = OperationJobPoller(operationRepository, operationService, jobInfraClient, properties, jdbcTemplate, transactionManager)
+    ) = OperationJobPoller(operationRepository, operationService, jobInfraClient, properties, advisoryLock, transactionManager)
 }

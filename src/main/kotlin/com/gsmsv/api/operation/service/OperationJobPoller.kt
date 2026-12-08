@@ -1,11 +1,12 @@
 package com.gsmsv.api.operation.service
 
 import com.gsmsv.api.global.exception.BusinessException
+import com.gsmsv.api.global.lock.AdvisoryLock
+import com.gsmsv.api.global.lock.PollLockKey
 import com.gsmsv.api.infra.job.JobInfraClient
 import com.gsmsv.api.operation.config.OperationProperties
 import com.gsmsv.api.operation.repository.OperationRepository
 import io.github.oshai.kotlinlogging.KotlinLogging
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
@@ -25,7 +26,7 @@ class OperationJobPoller(
     private val operationService: OperationService,
     private val jobInfraClient: JobInfraClient,
     private val properties: OperationProperties,
-    private val jdbcTemplate: JdbcTemplate,
+    private val advisoryLock: AdvisoryLock,
     transactionManager: PlatformTransactionManager,
     private val clock: Clock = Clock.systemUTC(),
 ) {
@@ -37,7 +38,7 @@ class OperationJobPoller(
 
     @Scheduled(fixedDelayString = "\${gsmsv.operation.job-poll-interval:PT2S}")
     fun poll() {
-        withLock(POLL_LOCK_KEY) {
+        withLock(PollLockKey.OPERATION_JOB_POLL) {
             val active = operationRepository.findAllByFinishedAtIsNullAndJobIdIsNotNull()
             for (operation in active) {
                 val jobId = operation.jobId ?: continue
@@ -48,7 +49,7 @@ class OperationJobPoller(
 
     @Scheduled(cron = "\${gsmsv.operation.cleanup-cron:0 30 18 * * *}", zone = "UTC")
     fun deleteExpired() {
-        withLock(CLEANUP_LOCK_KEY) {
+        withLock(PollLockKey.OPERATION_CLEANUP) {
             val deleted = operationRepository.deleteFinishedBefore(clock.instant().minus(properties.retention))
             if (deleted > 0) log.info { "보관 기간이 지난 operation을 지웠다: $deleted" }
         }
@@ -72,18 +73,11 @@ class OperationJobPoller(
     }
 
     private fun withLock(
-        key: Long,
+        key: PollLockKey,
         block: () -> Unit,
     ) {
         lockTransaction.executeWithoutResult {
-            val locked = jdbcTemplate.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean::class.java, key)
-            if (locked == true) block()
+            if (advisoryLock.tryLock(key)) block()
         }
-    }
-
-    private companion object {
-        /** 앱 안에서 겹치지 않는 임의의 잠금 번호 */
-        const val POLL_LOCK_KEY = 7_770_078L
-        const val CLEANUP_LOCK_KEY = 7_770_079L
     }
 }
