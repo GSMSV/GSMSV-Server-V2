@@ -79,6 +79,53 @@ class HttpNetworkInfraClientTest {
     }
 
     @Test
+    fun `VM 방화벽의 켜짐 여부와 규칙 전체를 순서대로 PUT으로 보낸다`() {
+        server
+            .expect(requestTo("http://go.test/network/vms/vm-abcd1234/firewall"))
+            .andExpect(method(HttpMethod.PUT))
+            .andExpect(header("X-Internal-Secret", "test-secret"))
+            .andExpect(
+                content().json(
+                    """
+                    {"enabled":true,"rules":[
+                      {"id":"fwrule-7m3k9p2x","action":"accept","direction":"in","protocol":"tcp","dport":"80","source":"203.0.113.0/24"},
+                      {"id":"fwrule-9c3v5b7x","action":"drop","direction":"in","protocol":"icmp","dport":null,"source":null}
+                    ]}
+                    """.trimIndent(),
+                    true,
+                ),
+            ).andRespond(withSuccess("""{"applied":true,"added":1,"removed":0}""", MediaType.APPLICATION_JSON))
+
+        val result =
+            client.syncVmFirewall(
+                "vm-abcd1234",
+                true,
+                listOf(
+                    VmFirewallRule("fwrule-7m3k9p2x", "accept", "in", "tcp", "80", "203.0.113.0/24"),
+                    VmFirewallRule("fwrule-9c3v5b7x", "drop", "in", "icmp"),
+                ),
+            )
+
+        assertEquals(FirewallSyncResult(applied = true, added = 1, removed = 0), result)
+        server.verify()
+    }
+
+    @Test
+    fun `VM 방화벽 반영 실패는 웹 API 명세에 502가 없어 503 UPSTREAM_UNAVAILABLE로 바꾼다`() {
+        server
+            .expect(requestTo("http://go.test/network/vms/vm-abcd1234/firewall"))
+            .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON).body("""{"code":"INVALID_STATE"}"""))
+        server
+            .expect(requestTo("http://go.test/network/vms/vm-abcd1234/firewall"))
+            .andRespond(withSuccess("""{"applied":false,"added":0,"removed":0}""", MediaType.APPLICATION_JSON))
+
+        repeat(2) {
+            val e = assertFailsWith<BusinessException> { client.syncVmFirewall("vm-abcd1234", true, emptyList()) }
+            assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, e.errorCode)
+        }
+    }
+
+    @Test
     fun `applied가 false면 502 GATEWAY_SYNC_FAILED로 바꾼다`() {
         server
             .expect(requestTo("http://go.test/https/routes"))
