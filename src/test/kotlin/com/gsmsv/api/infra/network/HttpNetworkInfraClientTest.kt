@@ -118,8 +118,11 @@ class HttpNetworkInfraClientTest {
         server
             .expect(requestTo("http://go.test/network/vms/vm-abcd1234/firewall"))
             .andRespond(withSuccess("""{"applied":false,"added":0,"removed":0}""", MediaType.APPLICATION_JSON))
+        server
+            .expect(requestTo("http://go.test/network/vms/vm-abcd1234/firewall"))
+            .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON).body("""{"code":"INVALID_REQUEST"}"""))
 
-        repeat(2) {
+        repeat(3) {
             val e = assertFailsWith<BusinessException> { client.syncVmFirewall("vm-abcd1234", true, emptyList()) }
             assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, e.errorCode)
         }

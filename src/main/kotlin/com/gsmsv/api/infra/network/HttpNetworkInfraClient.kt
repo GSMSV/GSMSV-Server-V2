@@ -74,9 +74,9 @@ class HttpNetworkInfraClient(
                     body = VmFirewallRequest(enabled, rules),
                     responseType = FirewallSyncResult::class.java,
                 )
-            } catch (e: BusinessException) {
-                if (e.errorCode in FIREWALL_UPSTREAM_ERRORS) throw BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
-                throw e
+            } catch (_: BusinessException) {
+                // GoApiCaller가 어떤 코드로 바꿨든 5.14~5.16 명세에 있는 503 하나로 알린다
+                throw BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
             }
         if (!result.applied) {
             log.warn { "Go가 VM 방화벽을 적용하지 않았다: vmId=$vmId" }
@@ -98,8 +98,4 @@ class HttpNetworkInfraClient(
     private data class HttpsRoutesRequest(
         @param:JsonProperty("routes") val routes: List<HttpsRoute>,
     )
-
-    private companion object {
-        val FIREWALL_UPSTREAM_ERRORS = setOf(ErrorCode.GATEWAY_SYNC_FAILED, ErrorCode.CONFLICT)
-    }
 }
