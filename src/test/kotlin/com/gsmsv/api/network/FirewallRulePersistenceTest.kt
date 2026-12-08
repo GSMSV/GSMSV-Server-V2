@@ -99,6 +99,26 @@ class FirewallRulePersistenceTest
             assertEquals(20, ruleRepository.countByVmId(vm.id))
         }
 
+        @Test
+        fun `규칙을 한 번도 추가하지 않은 VM도 삭제 정리에서 예외 없이 끝난다`() {
+            val vm = saveActiveVm()
+
+            service.removeAllOf(vm)
+
+            assertFalse(firewallRepository.existsById(vm.id))
+        }
+
+        @Test
+        fun `VM 삭제 정리는 규칙과 방화벽 행을 모두 지운다`() {
+            val vm = saveActiveVm()
+            service.create(vm, CreateFirewallRuleRequest(dport = "22"))
+
+            service.removeAllOf(vm)
+
+            assertEquals(0, ruleRepository.countByVmId(vm.id))
+            assertFalse(firewallRepository.existsById(vm.id))
+        }
+
         private fun saveActiveVm(): Vm {
             val userId = IdGenerator.userId()
             userRepository.saveAndFlush(
