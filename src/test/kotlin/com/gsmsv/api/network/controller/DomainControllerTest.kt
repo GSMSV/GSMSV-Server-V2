@@ -1,15 +1,20 @@
 package com.gsmsv.api.network.controller
 
 import com.gsmsv.api.global.authorization.Action
+import com.gsmsv.api.global.authorization.LoadedSubResource
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
+import com.gsmsv.api.global.authorization.SubResourceLoader
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.network.domain.HttpsDomain
 import com.gsmsv.api.network.dto.CreateDomainResponse
 import com.gsmsv.api.network.dto.DomainLimits
 import com.gsmsv.api.network.dto.DomainListResponse
 import com.gsmsv.api.network.dto.DomainResponse
+import com.gsmsv.api.network.dto.UpdateDomainResponse
+import com.gsmsv.api.network.service.DomainResourceReader
 import com.gsmsv.api.network.service.DomainService
 import com.gsmsv.api.support.ApiWebMvcTest
 import com.gsmsv.api.support.TestTokens
@@ -23,7 +28,9 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import java.time.Instant
 
@@ -36,7 +43,13 @@ class DomainControllerTest(
     private lateinit var loader: ServiceResourceLoader
 
     @MockkBean
+    private lateinit var subResourceLoader: SubResourceLoader
+
+    @MockkBean
     private lateinit var vmReader: VmResourceReader
+
+    @MockkBean
+    private lateinit var domainReader: DomainResourceReader
 
     @MockkBean
     private lateinit var domainService: DomainService
@@ -166,6 +179,84 @@ class DomainControllerTest(
         mockMvc.get("/api/v2/vms/$GRN/domains").andExpect { status { isUnauthorized() } }
     }
 
+    @Test
+    fun `수정하면 하위 자원 로더를 DOMAIN 동작으로 부르고 바뀐 값을 snake_case로 돌려준다`() {
+        val domain = HttpsDomain(DOMAIN_ID, vm.id, "my-app", 8080)
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, DOMAIN_ID, Action.DOMAIN, vmReader, domainReader)
+        } returns LoadedSubResource(vm, domain)
+        every { domainService.update(domain, "new-app", null) } returns
+            UpdateDomainResponse(DOMAIN_ID, "https://new-app.example.com", 8080, "synced")
+
+        mockMvc
+            .patch("/api/v2/vms/$GRN/domains/$DOMAIN_ID") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"subdomain":"new-app"}"""
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.id") { value(DOMAIN_ID) }
+                jsonPath("$.url") { value("https://new-app.example.com") }
+                jsonPath("$.internal_port") { value(8080) }
+                jsonPath("$.sync_status") { value("synced") }
+            }
+    }
+
+    @Test
+    fun `수정할 서브도메인 형식이 틀리면 로더를 부르기 전에 400 VALIDATION_FAILED다`() {
+        mockMvc
+            .patch("/api/v2/vms/$GRN/domains/$DOMAIN_ID") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"subdomain":"My_App","internal_port":70000}"""
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("VALIDATION_FAILED") }
+            }
+        verify(exactly = 0) { domainService.update(any(), any(), any()) }
+    }
+
+    @Test
+    fun `다른 VM의 도메인 id면 로더의 404를 그대로 돌려준다`() {
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, DOMAIN_ID, Action.DOMAIN, vmReader, domainReader)
+        } throws BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+
+        mockMvc
+            .delete("/api/v2/vms/$GRN/domains/$DOMAIN_ID") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isNotFound() }
+                jsonPath("$.code") { value("RESOURCE_NOT_FOUND") }
+            }
+        verify(exactly = 0) { domainService.delete(any()) }
+    }
+
+    @Test
+    fun `삭제하면 204를 돌려준다`() {
+        val domain = HttpsDomain(DOMAIN_ID, vm.id, "my-app", 8080)
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, DOMAIN_ID, Action.DOMAIN, vmReader, domainReader)
+        } returns LoadedSubResource(vm, domain)
+        every { domainService.delete(domain) } returns Unit
+
+        mockMvc
+            .delete("/api/v2/vms/$GRN/domains/$DOMAIN_ID") { bearer(tokens.user(ME)) }
+            .andExpect { status { isNoContent() } }
+
+        verify { domainService.delete(domain) }
+    }
+
+    @Test
+    fun `팀 일반 팀원처럼 권한이 없으면 삭제도 로더의 403을 그대로 돌려준다`() {
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, DOMAIN_ID, Action.DOMAIN, vmReader, domainReader)
+        } throws BusinessException(ErrorCode.ACCESS_DENIED)
+
+        mockMvc
+            .delete("/api/v2/vms/$GRN/domains/$DOMAIN_ID") { bearer(tokens.user(ME)) }
+            .andExpect { status { isForbidden() } }
+    }
+
     private fun postInvalid(
         body: String,
         code: String,
@@ -185,5 +276,6 @@ class DomainControllerTest(
     companion object {
         private const val ME = "user-a1b2c3d4e5f6"
         private const val GRN = "grn:$ME:vm-k3m9x2p7q4ta"
+        private const val DOMAIN_ID = "domain-4k8m2q9t"
     }
 }
