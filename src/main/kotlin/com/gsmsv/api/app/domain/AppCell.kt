@@ -50,7 +50,8 @@ class AppCell(
     final var memoryMb: Int = initialMemoryMb
         private set
 
-    @Column(name = "cpu", nullable = false)
+    // DB는 0.1 단위 값을 정확히 담으려고 NUMERIC(3, 2)로 만든다. 맞추지 않으면 스키마 검증이 float(53)을 기대해 기동이 실패한다
+    @Column(name = "cpu", nullable = false, columnDefinition = "numeric(3,2)")
     final var cpu: Double = initialCpu
         private set
 
