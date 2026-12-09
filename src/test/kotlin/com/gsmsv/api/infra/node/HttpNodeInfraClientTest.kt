@@ -15,6 +15,7 @@ import org.springframework.web.client.RestClient
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class HttpNodeInfraClientTest {
     private val builder = RestClient.builder().baseUrl("http://go.test")
@@ -89,5 +90,51 @@ class HttpNodeInfraClientTest {
         val e = assertFailsWith<BusinessException> { client.listNodes() }
 
         assertEquals(ErrorCode.GATEWAY_SYNC_FAILED, e.errorCode)
+    }
+
+    @Test
+    fun `노드별 VM 목록을 읽는다`() {
+        server
+            .expect(requestTo("http://go.test/nodes/node-a/vms"))
+            .andExpect(method(HttpMethod.GET))
+            .andRespond(
+                withSuccess(
+                    """
+                    {"node":"node-a","observed_at":"2026-11-12T09:00:05Z","items":[
+                      {"vmid":101,"name":"vm-k3m9x2p7q4ta","template":false},
+                      {"vmid":9000,"name":"ubuntu-template","template":true}
+                    ]}
+                    """.trimIndent(),
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        val list = client.listVms("node-a")
+
+        assertEquals(
+            InfraNodeVmList(
+                node = "node-a",
+                observedAt = Instant.parse("2026-11-12T09:00:05Z"),
+                items = listOf(InfraNodeVm(101, "vm-k3m9x2p7q4ta", false), InfraNodeVm(9000, "ubuntu-template", true)),
+            ),
+            list,
+        )
+        server.verify()
+    }
+
+    @Test
+    fun `맡지 않은 노드라 Go가 404를 주면 null이다`() {
+        server.expect(requestTo("http://go.test/nodes/node-x/vms")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        assertNull(client.listVms("node-x"))
+    }
+
+    @Test
+    fun `그 노드가 응답하지 않아 Go가 503을 주면 503 UPSTREAM_UNAVAILABLE로 바꾼다`() {
+        server.expect(requestTo("http://go.test/nodes/node-a/vms")).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE))
+
+        val e = assertFailsWith<BusinessException> { client.listVms("node-a") }
+
+        assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, e.errorCode)
     }
 }

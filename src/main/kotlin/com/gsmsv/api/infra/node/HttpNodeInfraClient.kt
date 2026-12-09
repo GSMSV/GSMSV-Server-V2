@@ -25,6 +25,15 @@ class HttpNodeInfraClient(
                 responseType = NodeList::class.java,
             ).items
 
+    // Go는 맡지 않은 노드에 404를 준다
+    override fun listVms(node: String): InfraNodeVmList? =
+        caller.getOrNull(
+            operation = "node.vms",
+            uri = "/nodes/{node}/vms",
+            uriVariables = mapOf("node" to node),
+            responseType = InfraNodeVmList::class.java,
+        )
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     private data class NodeList(
         @param:JsonProperty("items") val items: List<InfraNodeStatus>,

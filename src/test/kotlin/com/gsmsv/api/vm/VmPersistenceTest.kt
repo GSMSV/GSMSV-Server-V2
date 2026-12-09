@@ -156,6 +156,37 @@ class VmPersistenceTest
         }
 
         @Test
+        fun `노드별 할당 합계는 한도와 같은 기준으로 세고 실패·삭제된 VM과 노드를 모르는 VM은 뺀다`() {
+            val creatorId = saveUser()
+            val owner = Owner.User(creatorId)
+            saveVm(owner, creatorId, vcpu = 2, ramGb = 4, ssdGb = 20, placement = VmPlacement("node-a1", 90_401, "198.51.100.151")).also {
+                it.markActive()
+                // 늘리는 사양 변경은 목표 값으로 센다
+                it.requestResize(vcpu = 4, ramGb = 4, ssdGb = 20)
+                vmRepository.saveAndFlush(it)
+            }
+            // 만드는 중인 VM도 센다
+            saveVm(owner, creatorId, vcpu = 1, ramGb = 1, ssdGb = 10, placement = VmPlacement("node-a1", 90_402, "198.51.100.152"))
+            saveVm(owner, creatorId, vcpu = 8, ramGb = 8, ssdGb = 80, placement = VmPlacement("node-a1", 90_403, "198.51.100.153")).also {
+                it.markFailed()
+                vmRepository.saveAndFlush(it)
+            }
+            saveVm(owner, creatorId, vcpu = 8, ramGb = 8, ssdGb = 80, placement = VmPlacement("node-a1", 90_404, "198.51.100.154")).also {
+                it.markActive()
+                it.startDeleting()
+                it.markDeleted()
+                vmRepository.saveAndFlush(it)
+            }
+            saveVm(owner, creatorId, vcpu = 2, ramGb = 2, ssdGb = 20, placement = VmPlacement("node-a2", 90_405, "198.51.100.155"))
+            saveVm(owner, creatorId, vcpu = 16, ramGb = 16, ssdGb = 100)
+
+            val allocated = vmService.allocatedByNode()
+
+            assertEquals(VmUsage(vcpu = 5, ramGib = 5, ssdGib = 30), allocated["node-a1"])
+            assertEquals(VmUsage(vcpu = 2, ramGib = 2, ssdGib = 20), allocated["node-a2"])
+        }
+
+        @Test
         fun `끝나지 않은 사양 변경은 자원마다 지금 값과 목표 값 중 큰 쪽으로 세고, 끝나면 실제 사양을 저장한다`() {
             val creatorId = saveUser()
             val vm =

@@ -45,6 +45,26 @@ interface VmRepository : JpaRepository<Vm, String> {
         @Param("statuses") statuses: Collection<VmStatus>,
     ): VmSpecSum
 
+    /**
+     * 노드별 할당 합계. [sumSpecByOwner]와 같은 기준으로 센다 (끝나지 않은 사양 변경은 지금 값과 목표 값 중 큰 쪽,
+     * 만들지 못했던 VM은 빼고). 노드를 모르는 VM(v1에서 옮겨 온 VM)은 빠진다
+     */
+    @Query(
+        """
+        select new com.gsmsv.api.vm.repository.VmNodeSpecSum(
+            v.node,
+            coalesce(sum(case when v.pendingVcpu > v.vcpu then v.pendingVcpu else v.vcpu end), 0),
+            coalesce(sum(case when v.pendingRamGb > v.ramGb then v.pendingRamGb else v.ramGb end), 0),
+            coalesce(sum(case when v.pendingSsdGb > v.ssdGb then v.pendingSsdGb else v.ssdGb end), 0))
+        from Vm v
+        where v.node is not null and v.status in :statuses and v.creationFailed = false
+        group by v.node
+        """,
+    )
+    fun sumAllocatedByNode(
+        @Param("statuses") statuses: Collection<VmStatus>,
+    ): List<VmNodeSpecSum>
+
     /** 새 VM의 번호를 고를 때 쓴다. 지워지지 않은 VM의 번호만 읽는다 */
     @Query("select v.vmid from Vm v where v.deletedAt is null and v.vmid is not null")
     fun findUsedVmids(): List<Int>
