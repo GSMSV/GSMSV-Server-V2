@@ -7,6 +7,8 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 // 맞는/틀린 목록은 Contracts-V2 `constants/resource-id.md` 3·6장의 예시를 옮겨 왔다
 class IdParserTest {
@@ -39,6 +41,30 @@ class IdParserTest {
     @ValueSource(strings = ["", "team-4p8w2k9m1xz", "team-4p8w2k9m1xzo", "user-8hq2m5v7c3kx", "grn:team-4p8w2k9m1xza"])
     fun `틀린 팀 id는 INVALID_RESOURCE_ID로 거절한다`(id: String) {
         assertEquals(ErrorCode.INVALID_RESOURCE_ID, assertThrows<BusinessException> { IdParser.requireTeamId(id) }.errorCode)
+    }
+
+    @Test
+    fun `서비스 자원 id 형식이면 true다`() {
+        assertTrue(IdParser.isServiceResourceId("vm-k3m9x2p7q4ta", ResourceType.VM))
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "",
+            "VM-k3m9x2p7q4ta",
+            "vm-k3m9x2p7q4tl",
+            "vm-k3m9x2p7",
+            "k3m9x2p7q4ta",
+            "vm_k3m9x2p7q4ta",
+            "snap-7qz3m8k2",
+            "db-k3m9x2p7q4ta",
+            "vm-k3m9x2p7q4ta\n",
+            "ubuntu-template",
+        ],
+    )
+    fun `서비스 자원 id 형식이 아니거나 종류가 다르면 false다`(id: String) {
+        assertFalse(IdParser.isServiceResourceId(id, ResourceType.VM))
     }
 
     @Test
