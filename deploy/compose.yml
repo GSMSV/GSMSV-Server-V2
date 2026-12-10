@@ -50,6 +50,8 @@ services:
       VM_INTERNAL_IP_LAST:
       INFRA_BASE_URL:
       INFRA_SHARED_SECRET:
+      # 배포 스크립트가 이전 태그로 되돌릴 때만 넘긴다 (deploy.sh)
+      SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS:
       # 파일 저장 경로는 컨테이너 안에 고정하고 app-data volume을 마운트해 재배포해도 남긴다
       APP_ARCHIVE_STORAGE_DIR: /app/data/app-archives
       APP_BUILD_LOG_STORAGE_DIR: /app/data/app-build-logs
