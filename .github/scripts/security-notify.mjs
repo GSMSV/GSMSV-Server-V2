@@ -21,6 +21,8 @@ const repo = required('GITHUB_REPOSITORY')
 const alertToken = required('SECURITY_ALERT_TOKEN')
 const actionsToken = process.env.ACTIONS_TOKEN || alertToken
 const dryRun = process.env.DRY_RUN === 'true'
+// 알림을 받을 Discord 역할 ID. 숫자가 아니면 멘션하지 않는다
+const roleId = /^\d+$/.test(process.env.DISCORD_ROLE_ID ?? '') ? process.env.DISCORD_ROLE_ID : ''
 const webhookUrl = dryRun ? process.env.DISCORD_WEBHOOK_URL : required('DISCORD_WEBHOOK_URL')
 
 const SEVERITY = {
@@ -259,9 +261,10 @@ if (embeds.length) {
   const total = embeds.length
   for (let i = 0; i < total; i += EMBEDS_PER_MESSAGE) {
     const payload = {
-      content: i === 0 ? `**보안 알림 ${total}건** · ${repo}` : undefined,
+      // 멘션은 첫 메시지에만 붙이고, 그 역할 말고는 아무도 멘션하지 않는다
+      content: i === 0 ? [roleId && `<@&${roleId}>`, `\`${repo}\``].filter(Boolean).join(' ') : undefined,
       embeds: embeds.slice(i, i + EMBEDS_PER_MESSAGE),
-      allowed_mentions: { parse: [] },
+      allowed_mentions: { parse: [], roles: i === 0 && roleId ? [roleId] : [] },
     }
     if (dryRun) console.log(JSON.stringify(payload, null, 2))
     else await sendToDiscord(payload)
