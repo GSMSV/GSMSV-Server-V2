@@ -39,4 +39,6 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_SECURITY_WEBHOOK_URL }}
           SINCE_HOURS: ${{ inputs.since_hours }}
           DRY_RUN: ${{ inputs.dry_run }}
+          # 알림을 받을 Discord 역할 ID (저장소 변수). 저장소마다 담당 역할이 다르다
+          DISCORD_ROLE_ID: ${{ vars.DISCORD_SECURITY_ROLE_ID }}
         run: node .github/scripts/security-notify.mjs
