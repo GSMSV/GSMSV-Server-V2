@@ -2,6 +2,7 @@ name: 배포
 
 # 자동 배포는 이미지 workflow가 이미지 job 뒤에 이 workflow를 호출한다 (workflow_call).
 # workflow_run으로 이어 붙이면 실행이 기본 브랜치(develop)에서 돈 것으로 기록돼 main 조건과 이미지 태그가 어긋난다
+# target이 배포할 서버를 정한다: production → prod 라벨 runner(운영 서버), development → dev 라벨 runner(개발 서버)
 on:
   workflow_call:
     inputs:
@@ -9,11 +10,20 @@ on:
         description: 배포할 이미지 태그(커밋 SHA)
         type: string
         required: true
+      target:
+        description: 배포할 서버 (production 또는 development)
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
         description: 배포할 이미지 태그(커밋 SHA). 비우면 지금 커밋
         required: false
+      target:
+        description: 배포할 서버
+        type: choice
+        options: [development, production]
+        default: development
 
 permissions:
   contents: read
@@ -21,13 +31,16 @@ permissions:
 
 jobs:
   deploy:
-    name: 운영 서버 배포
-    runs-on: [self-hosted, Linux]
-    environment: production
+    name: ${{ inputs.target == 'production' && '운영 서버 배포' || '개발 서버 배포' }}
+    # 정해진 두 값이 아니면 아무 서버에도 배포하지 않는다
+    if: inputs.target == 'production' || inputs.target == 'development'
+    # 운영·개발 runner는 라벨(prod·dev)로만 구분한다. 서로의 배포를 가져가지 않는다
+    runs-on: [self-hosted, Linux, "${{ inputs.target == 'production' && 'prod' || 'dev' }}"]
+    environment: ${{ inputs.target }}
     timeout-minutes: 15
-    # 호출·수동 실행이 겹쳐도 배포는 한 번에 하나만 돈다
+    # 같은 서버에 대한 배포는 한 번에 하나만 돈다
     concurrency:
-      group: deploy-production
+      group: deploy-${{ inputs.target }}
       cancel-in-progress: false
     env:
       TAG: ${{ inputs.tag || github.sha }}
@@ -39,6 +52,7 @@ jobs:
           persist-credentials: false
 
       - name: 환경 파일 쓰기
+        # 로그에 값이 보이는 vars에는 공개해도 되는 값만 둔다. 비밀값과 내부 주소는 secrets에 둔다
         env:
           SPRING_PROFILES_ACTIVE: ${{ vars.SPRING_PROFILES_ACTIVE }}
           DB_URL: ${{ vars.DB_URL }}
@@ -46,26 +60,67 @@ jobs:
           SCHOOL_EMAIL_DOMAIN: ${{ vars.SCHOOL_EMAIL_DOMAIN }}
           AUTH_FRONTEND_URL: ${{ vars.AUTH_FRONTEND_URL }}
           DATAGSM_REDIRECT_URI: ${{ vars.DATAGSM_REDIRECT_URI }}
+          GITHUB_APP_ID: ${{ vars.GITHUB_APP_ID }}
+          GITHUB_APP_SLUG: ${{ vars.GITHUB_APP_SLUG }}
+          GITHUB_REDIRECT_URI: ${{ vars.GITHUB_REDIRECT_URI }}
+          DISCORD_REDIRECT_URI: ${{ vars.DISCORD_REDIRECT_URI }}
+          APP_BASE_DOMAIN: ${{ vars.APP_BASE_DOMAIN }}
+          HTTPS_BASE_DOMAIN: ${{ vars.HTTPS_BASE_DOMAIN }}
+          PORT_FORWARD_PUBLIC_HOST: ${{ vars.PORT_FORWARD_PUBLIC_HOST }}
+          PORT_FORWARD_CUSTOM_PORT_MIN: ${{ vars.PORT_FORWARD_CUSTOM_PORT_MIN }}
+          PORT_FORWARD_CUSTOM_PORT_MAX: ${{ vars.PORT_FORWARD_CUSTOM_PORT_MAX }}
+          PORT_FORWARD_DEFAULT_PORT_MIN: ${{ vars.PORT_FORWARD_DEFAULT_PORT_MIN }}
+          PORT_FORWARD_DEFAULT_PORT_MAX: ${{ vars.PORT_FORWARD_DEFAULT_PORT_MAX }}
           DB_USERNAME: ${{ secrets.DB_USERNAME }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           DATAGSM_CLIENT_ID: ${{ secrets.DATAGSM_CLIENT_ID }}
           DATAGSM_CLIENT_SECRET: ${{ secrets.DATAGSM_CLIENT_SECRET }}
+          GITHUB_APP_PRIVATE_KEY: ${{ secrets.GITHUB_APP_PRIVATE_KEY }}
+          GITHUB_APP_CLIENT_ID: ${{ secrets.GITHUB_APP_CLIENT_ID }}
+          GITHUB_APP_CLIENT_SECRET: ${{ secrets.GITHUB_APP_CLIENT_SECRET }}
+          GITHUB_WEBHOOK_SECRET: ${{ secrets.GITHUB_WEBHOOK_SECRET }}
+          GITHUB_WEBHOOK_PREVIOUS_SECRET: ${{ secrets.GITHUB_WEBHOOK_PREVIOUS_SECRET }}
+          GITHUB_CLIENT_ID: ${{ secrets.GITHUB_CLIENT_ID }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.GITHUB_CLIENT_SECRET }}
+          DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
+          DISCORD_CLIENT_SECRET: ${{ secrets.DISCORD_CLIENT_SECRET }}
+          VM_INTERNAL_IP_FIRST: ${{ secrets.VM_INTERNAL_IP_FIRST }}
+          VM_INTERNAL_IP_LAST: ${{ secrets.VM_INTERNAL_IP_LAST }}
+          INFRA_BASE_URL: ${{ secrets.INFRA_BASE_URL }}
+          INFRA_SHARED_SECRET: ${{ secrets.INFRA_SHARED_SECRET }}
+          DATABASE_CONNECTION_HOST: ${{ secrets.DATABASE_CONNECTION_HOST }}
         run: |
           umask 077
+          # .env는 한 줄에 값 하나라 여러 줄 PEM은 줄바꿈을 지워 넣는다. 앱이 키를 읽을 때 공백을 모두 지운다
+          GITHUB_APP_PRIVATE_KEY="$(printf '%s' "$GITHUB_APP_PRIVATE_KEY" | tr -d '\r\n')"
+          # 앱에 기본값이 없는 변수. 비어 있어도 쓰고, compose가 빈 값을 막는다
+          required=(
+            SPRING_PROFILES_ACTIVE DB_URL APP_PORT SCHOOL_EMAIL_DOMAIN
+            DB_USERNAME DB_PASSWORD JWT_SECRET AUTH_FRONTEND_URL
+            DATAGSM_CLIENT_ID DATAGSM_CLIENT_SECRET DATAGSM_REDIRECT_URI
+            GITHUB_APP_ID GITHUB_APP_SLUG GITHUB_APP_PRIVATE_KEY GITHUB_APP_CLIENT_ID GITHUB_APP_CLIENT_SECRET
+          )
+          # 앱에 기본값이 있는 변수. 값이 없으면 쓰지 않는다. 빈 값을 쓰면 앱의 기본값 대신 빈 값이 쓰인다
+          optional=(
+            GITHUB_WEBHOOK_SECRET GITHUB_WEBHOOK_PREVIOUS_SECRET
+            GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET GITHUB_REDIRECT_URI
+            DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET DISCORD_REDIRECT_URI
+            APP_BASE_DOMAIN HTTPS_BASE_DOMAIN DATABASE_CONNECTION_HOST
+            PORT_FORWARD_PUBLIC_HOST PORT_FORWARD_CUSTOM_PORT_MIN PORT_FORWARD_CUSTOM_PORT_MAX
+            PORT_FORWARD_DEFAULT_PORT_MIN PORT_FORWARD_DEFAULT_PORT_MAX
+            VM_INTERNAL_IP_FIRST VM_INTERNAL_IP_LAST INFRA_BASE_URL INFRA_SHARED_SECRET
+          )
           {
-            echo "SPRING_PROFILES_ACTIVE=$SPRING_PROFILES_ACTIVE"
-            echo "DB_URL=$DB_URL"
-            echo "APP_PORT=$APP_PORT"
-            echo "SCHOOL_EMAIL_DOMAIN=$SCHOOL_EMAIL_DOMAIN"
-            echo "DB_USERNAME=$DB_USERNAME"
-            echo "DB_PASSWORD=$DB_PASSWORD"
-            echo "JWT_SECRET=$JWT_SECRET"
-            echo "AUTH_FRONTEND_URL=$AUTH_FRONTEND_URL"
-            echo "DATAGSM_CLIENT_ID=$DATAGSM_CLIENT_ID"
-            echo "DATAGSM_CLIENT_SECRET=$DATAGSM_CLIENT_SECRET"
-            echo "DATAGSM_REDIRECT_URI=$DATAGSM_REDIRECT_URI"
-          }> "$DEPLOY_DIR/.env"
+            for name in "${required[@]}"; do
+              printf '%s=%s\n' "$name" "${!name}"
+            done
+            for name in "${optional[@]}"; do
+              if [ -n "${!name}" ]; then
+                printf '%s=%s\n' "$name" "${!name}"
+              fi
+            done
+          } > "$DEPLOY_DIR/.env"
 
       - name: GHCR 로그인
         env:

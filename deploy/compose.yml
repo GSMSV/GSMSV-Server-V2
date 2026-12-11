@@ -1,9 +1,17 @@
 name: gsmsv
 
+# 컨테이너 로그가 디스크를 계속 차지하지 않게 크기를 제한한다 (컨테이너당 최대 10MB x 3개)
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   app:
     image: ghcr.io/gsmsv/gsmsv-server-v2:${IMAGE_TAG:?IMAGE_TAG가 필요하다}
     restart: unless-stopped
+    logging: *logging
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:?}
       DB_URL: ${DB_URL:?}
@@ -15,6 +23,41 @@ services:
       DATAGSM_CLIENT_ID: ${DATAGSM_CLIENT_ID:?}
       DATAGSM_CLIENT_SECRET: ${DATAGSM_CLIENT_SECRET:?}
       DATAGSM_REDIRECT_URI: ${DATAGSM_REDIRECT_URI:?}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:?}
+      GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:?}
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:?}
+      GITHUB_APP_CLIENT_ID: ${GITHUB_APP_CLIENT_ID:?}
+      GITHUB_APP_CLIENT_SECRET: ${GITHUB_APP_CLIENT_SECRET:?}
+      # 값을 비워 둔 키는 환경 파일에 값이 있을 때만 넘긴다.
+      # ${VAR:-}로 쓰면 빈 값이 넘어가 application.yml의 기본값 대신 빈 값이 쓰인다
+      GITHUB_WEBHOOK_SECRET:
+      GITHUB_WEBHOOK_PREVIOUS_SECRET:
+      GITHUB_CLIENT_ID:
+      GITHUB_CLIENT_SECRET:
+      GITHUB_REDIRECT_URI:
+      DISCORD_CLIENT_ID:
+      DISCORD_CLIENT_SECRET:
+      DISCORD_REDIRECT_URI:
+      APP_BASE_DOMAIN:
+      HTTPS_BASE_DOMAIN:
+      DATABASE_CONNECTION_HOST:
+      PORT_FORWARD_PUBLIC_HOST:
+      PORT_FORWARD_CUSTOM_PORT_MIN:
+      PORT_FORWARD_CUSTOM_PORT_MAX:
+      PORT_FORWARD_DEFAULT_PORT_MIN:
+      PORT_FORWARD_DEFAULT_PORT_MAX:
+      VM_INTERNAL_IP_FIRST:
+      VM_INTERNAL_IP_LAST:
+      INFRA_BASE_URL:
+      INFRA_SHARED_SECRET:
+      # 배포 스크립트가 이전 태그로 되돌릴 때만 넘긴다 (deploy.sh)
+      SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS:
+      # 파일 저장 경로는 컨테이너 안에 고정하고 app-data volume을 마운트해 재배포해도 남긴다
+      APP_ARCHIVE_STORAGE_DIR: /app/data/app-archives
+      APP_BUILD_LOG_STORAGE_DIR: /app/data/app-build-logs
+      PROFILE_IMAGE_STORAGE_DIR: /app/data/profile-images
+    volumes:
+      - app-data:/app/data
     ports:
       - "${APP_PORT:?}:8080"
     depends_on:
@@ -24,6 +67,7 @@ services:
   db:
     image: postgres:18
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: gsmsv
       POSTGRES_USER: ${DB_USERNAME:?}
@@ -38,6 +82,7 @@ services:
 
 volumes:
   db-data:
+  app-data:
 
 networks:
   default:

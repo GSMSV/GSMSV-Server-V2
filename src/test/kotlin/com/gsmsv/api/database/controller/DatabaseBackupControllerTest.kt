@@ -7,9 +7,13 @@ import com.gsmsv.api.database.domain.DatabaseEngine
 import com.gsmsv.api.database.dto.DatabaseBackupFile
 import com.gsmsv.api.database.dto.DatabaseBackupListResponse
 import com.gsmsv.api.database.dto.DatabaseBackupResponse
+import com.gsmsv.api.database.dto.DatabaseOperationResource
+import com.gsmsv.api.database.dto.PreRestoreBackupRef
+import com.gsmsv.api.database.dto.RestoreOperationResponse
 import com.gsmsv.api.database.service.DatabaseBackupApiService
 import com.gsmsv.api.database.service.DatabaseBackupResourceReader
 import com.gsmsv.api.database.service.DatabaseResourceReader
+import com.gsmsv.api.database.service.DatabaseRestoreService
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.LoadedSubResource
 import com.gsmsv.api.global.authorization.Owner
@@ -18,6 +22,7 @@ import com.gsmsv.api.global.authorization.SubResourceLoader
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.operation.dto.OperationRefResponse
 import com.gsmsv.api.support.ApiWebMvcTest
 import com.gsmsv.api.support.TestTokens
 import com.gsmsv.api.support.bearer
@@ -26,8 +31,10 @@ import io.mockk.every
 import io.mockk.verify
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
 import java.io.ByteArrayInputStream
 import java.time.Instant
 
@@ -50,6 +57,9 @@ class DatabaseBackupControllerTest(
 
     @MockkBean
     private lateinit var backupApiService: DatabaseBackupApiService
+
+    @MockkBean
+    private lateinit var restoreService: DatabaseRestoreService
 
     @Test
     fun `로더를 통과한 DB의 백업 목록을 snake_case로 돌려준다`() {
@@ -147,6 +157,64 @@ class DatabaseBackupControllerTest(
     @Test
     fun `내려받기도 토큰이 없으면 401이다`() {
         mockMvc.get("/api/v2/databases/$GRN/backups/$BACKUP_ID/download").andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `복원은 하위 자원 로더를 통과한 백업으로 시작하고 202와 복원 직전 백업 id를 돌려준다`() {
+        val loaded = LoadedSubResource(database(), backup())
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, BACKUP_ID, Action.RESTORE_BACKUP, reader, backupReader)
+        } returns loaded
+        every { restoreService.beginRestore(UserActor(ME), loaded, "주문 서비스 DB", ME) } returns
+            RestoreOperationResponse(
+                operation = OperationRefResponse("op-7w8k9q0p1a2s", "backup.restore", "queued", "queued"),
+                resource = DatabaseOperationResource(GRN, "restoring"),
+                preRestoreBackup = PreRestoreBackupRef("backup-pre12345"),
+            )
+
+        mockMvc
+            .post("/api/v2/databases/$GRN/backups/$BACKUP_ID/restore") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"confirm_name":"주문 서비스 DB"}"""
+            }.andExpect {
+                status { isAccepted() }
+                jsonPath("$.operation.type") { value("backup.restore") }
+                jsonPath("$.resource.grn") { value(GRN) }
+                jsonPath("$.resource.status") { value("restoring") }
+                jsonPath("$.pre_restore_backup.id") { value("backup-pre12345") }
+            }
+    }
+
+    @Test
+    fun `복원 요청에 confirm_name이 없으면 400이고 로더를 부르지 않는다`() {
+        mockMvc
+            .post("/api/v2/databases/$GRN/backups/$BACKUP_ID/restore") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = "{}"
+            }.andExpect { status { isBadRequest() } }
+        verify(exactly = 0) {
+            subResourceLoader.load(any(), any<String>(), any(), any(), any<DatabaseResourceReader>(), any<DatabaseBackupResourceReader>())
+        }
+    }
+
+    @Test
+    fun `다른 DB의 백업을 복원하려 하면 404다`() {
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, BACKUP_ID, Action.RESTORE_BACKUP, reader, backupReader)
+        } throws BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+
+        mockMvc
+            .post("/api/v2/databases/$GRN/backups/$BACKUP_ID/restore") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"confirm_name":"주문 서비스 DB"}"""
+            }.andExpect {
+                status { isNotFound() }
+                jsonPath("$.code") { value("RESOURCE_NOT_FOUND") }
+            }
+        verify(exactly = 0) { restoreService.beginRestore(any(), any(), any(), any()) }
     }
 
     private fun database() =

@@ -1,6 +1,12 @@
 spring:
   application:
     name: GSMSV-Server-V2
+  servlet:
+    multipart:
+      # 모든 업로드 API에 같은 한도다. 가장 큰 업로드(압축 파일 배포)에 맞춘다.
+      # API마다의 한도는 UploadSizeLimitFilter가 Content-Length로 먼저 막는다
+      max-file-size: 100MB
+      max-request-size: 101MB
   profiles:
     # 프로필을 주지 않고 실행하면 로컬 개발로 본다. dev·prod는 배포 환경에서 SPRING_PROFILES_ACTIVE로 지정한다
     default: local
@@ -29,8 +35,44 @@ spring:
     out-of-order: true
 
 gsmsv:
+  app:
+    subdomain:
+      reserved: []
+      base-domain: ${APP_BASE_DOMAIN:localhost}
+    deployment:
+      archive:
+        # 올린 압축 파일을 빌드 전까지 두는 곳. 최대 크기를 바꾸면 spring.servlet.multipart 한도도 맞춘다
+        directory: ${APP_ARCHIVE_STORAGE_DIR:./data/app-archives}
+        max-file-size: 100MB
+      build-log:
+        # 배포 기록별 빌드 로그를 두는 곳. 상한을 넘는 로그는 뒷부분을 버리고 저장한다
+        directory: ${APP_BUILD_LOG_STORAGE_DIR:./data/app-build-logs}
+        max-size: 10MB
+    variable:
+      # GSMSV가 칸에 주입하는 이름. 러너가 주입하는 이름이 정해지면 늘린다
+      reserved-names: [PORT]
+      max-cell-bytes: 32768
   auth:
     frontend-url: ${AUTH_FRONTEND_URL:}
+  github-webhook:
+    secret: ${GITHUB_WEBHOOK_SECRET:}
+    previous-secret: ${GITHUB_WEBHOOK_PREVIOUS_SECRET:}
+  user:
+    connections:
+      # OAuth 등록 정보는 환경 변수로만 받는다. 비어 있으면 해당 연결 API가 사용할 수 없다
+      github:
+        client-id: ${GITHUB_CLIENT_ID:}
+        client-secret: ${GITHUB_CLIENT_SECRET:}
+        redirect-uri: ${GITHUB_REDIRECT_URI:}
+      discord:
+        client-id: ${DISCORD_CLIENT_ID:}
+        client-secret: ${DISCORD_CLIENT_SECRET:}
+        redirect-uri: ${DISCORD_REDIRECT_URI:}
+    profile-image:
+      storage-dir: ${PROFILE_IMAGE_STORAGE_DIR:./data/profile-images}
+      max-file-size: 2MB
+      max-pixels: 256
+      max-source-pixels: 16777216
   team:
     email-domain: ${SCHOOL_EMAIL_DOMAIN:}
   security:
@@ -45,8 +87,15 @@ gsmsv:
     client-id: ${DATAGSM_CLIENT_ID}
     client-secret: ${DATAGSM_CLIENT_SECRET}
     redirect-uri: ${DATAGSM_REDIRECT_URI}
+  github:
+    # GitHub 앱 등록 정보. local·dev 프로필은 FakeGithubAppClient를 써서 필요 없다. 그 밖에는 환경 변수로만 받는다
+    app-id: ${GITHUB_APP_ID}
+    app-slug: ${GITHUB_APP_SLUG}
+    private-key: ${GITHUB_APP_PRIVATE_KEY}
+    oauth-client-id: ${GITHUB_APP_CLIENT_ID}
+    oauth-client-secret: ${GITHUB_APP_CLIENT_SECRET}
   rate-limit:
-    # 한도 값은 Contracts-V2 openapi/auth.yaml(IP당 분당 10회)과 services/one-touch-deploy.md(사용자당 분당 60회)를 따른다
+    # 한도 값은 Contracts-V2 openapi/auth.yaml(IP당 분당 10회), services/one-touch-deploy.md(사용자당 분당 60회), openapi/vm.yaml(VM 생성·삭제 사용자당 분당 5회, 전원 제어 분당 10회)을 따른다
     # 카운터는 인스턴스 메모리에만 있다. IP 기준은 프록시 뒤에서 전달 헤더를 해석하도록 서버가 설정돼 있어야 실제 클라이언트 IP가 된다
     enabled: true
     rules:
@@ -59,6 +108,24 @@ gsmsv:
         paths: /api/v2/apps/subdomains/availability
         key: USER
         limit: 60
+        window: 1m
+      - name: vm-create
+        paths: /api/v2/vms,/api/v2/teams/*/vms
+        methods: POST
+        key: USER
+        limit: 5
+        window: 1m
+      - name: vm-delete
+        paths: /api/v2/vms/*
+        methods: DELETE
+        key: USER
+        limit: 5
+        window: 1m
+      - name: vm-power
+        paths: /api/v2/vms/*/power
+        methods: POST
+        key: USER
+        limit: 10
         window: 1m
   quota:
     # Contracts-V2 policies/quota.md 3·4장의 값이다. 배포 없이 바꿀 수 있게 프로필 설정이나 환경 변수로 덮어쓴다
@@ -84,7 +151,25 @@ gsmsv:
     count-limit:
       personal: 2
       team: 4
+    dedicated-limit:
+      team: 1
   network:
+    port-forward:
+      # 사용자에게 보여 주는 접속 주소. 노드를 드러내지 않는 이름을 운영 환경 변수로 넣는다
+      public-host: ${PORT_FORWARD_PUBLIC_HOST:localhost}
+      # (미정) 커스텀 외부 포트 범위는 외부 포트 규칙(Contracts-V2 23번 4.12)과 함께 정한다. 기본값은 개발용 임시 값이다
+      custom-port-min: ${PORT_FORWARD_CUSTOM_PORT_MIN:40000}
+      custom-port-max: ${PORT_FORWARD_CUSTOM_PORT_MAX:49999}
+      # VM 1대의 커스텀 포트 개수 한도 (Contracts-V2 openapi/network.yaml 5.7)
+      custom-limit: 30
+      defaults:
+        # (미정) 기본 포트(SSH·HTTP·SVC)의 외부 포트 규칙(Contracts-V2 23번 4.12)이 정해질 때까지 이 범위에서 빈 번호를 고른다. 기본값은 개발용 임시 값이다
+        external-port-min: ${PORT_FORWARD_DEFAULT_PORT_MIN:20000}
+        external-port-max: ${PORT_FORWARD_DEFAULT_PORT_MAX:29999}
+        # (미정) 기본 포트의 내부 포트는 계약에 없다
+        ssh-internal-port: 22
+        http-internal-port: 80
+        svc-internal-port: 8080
     https:
       # 사용자 서브도메인 뒤에 붙는 기본 도메인. 운영 값은 환경 변수로 넣는다
       base-domain: ${HTTPS_BASE_DOMAIN:localhost}
@@ -92,6 +177,32 @@ gsmsv:
       per-vm-limit: 2
       # v1 예약어 목록으로 시작한다. 목록은 계약이 아직 정하지 않았다 (Contracts-V2 23번 12장)
       reserved-subdomains: admin,api,www,status,app,mail,ftp,gsmsv
+  vm:
+    # 고를 수 있는 운영체제 (Contracts-V2 policies/quota.md 5장, 31번). 순서는 화면에 보여 줄 순서다
+    # 최소 RAM·SSD는 운영체제 공식 최소 기준을 1 GiB 단위로 올림한 값이다
+    # template-disk-gib(템플릿 디스크 크기)는 Infra가 정한다. 넣으면 실제 최소 SSD가 그 값보다 작아지지 않는다
+    images:
+      - id: ubuntu-24.04
+        name: Ubuntu 24.04 LTS
+        min-ram-gib: 1
+        min-ssd-gib: 4
+      - id: ubuntu-22.04
+        name: Ubuntu 22.04 LTS
+        min-ram-gib: 1
+        min-ssd-gib: 4
+      - id: debian-13
+        name: Debian 13
+        # 공식 최소 512 MB를 1 GiB로 올림했다
+        min-ram-gib: 1
+        min-ssd-gib: 4
+        # Debian 공식 클라우드 이미지의 기본 계정 이름이다
+        initial-user: debian
+    placement:
+      # VM에 줄 내부 IP 대역은 운영 정보라 환경 변수로만 받는다. dev·local(모의 Infra)은 비어 있으면 문서용 대역을 쓴다
+      internal-ip-first: ${VM_INTERNAL_IP_FIRST:}
+      internal-ip-last: ${VM_INTERNAL_IP_LAST:}
+      vmid-first: 10000
+      vmid-last: 99999
   infra:
     # Go 내부 API 연결 설정. 값은 환경 변수로만 받고 기본값에 실제 값을 두지 않는다 (dev·local은 모의 구현이라 비어 있어도 된다)
     base-url: ${INFRA_BASE_URL:}
@@ -100,6 +211,20 @@ gsmsv:
     secret-header: X-Internal-Secret
     connect-timeout: 2s
     read-timeout: 10s
+  operation:
+    # 끝난 작업을 조회할 수 있는 기간과 SSE 연결 유지 간격은 Contracts-V2 openapi/operation.yaml을 따른다
+    retention: 30d
+    stream-heartbeat: 15s
+    stream-timeout: 30m
+    # 로컬 삭제 작업(앱·DB)은 등록 뒤 이 시간 동안만 다시 시도하고 실패로 마무리한다
+    local-timeout: 10m
+    # 아래 둘은 @Scheduled에 들어가므로 ISO-8601 기간 형식으로 쓴다
+    stream-check-interval: PT1S
+    job-poll-interval: PT2S
+    cleanup-cron: 0 30 18 * * *
+  lifecycle:
+    # 만료 스케줄러 주기. Contracts-V2 기능별 정책 8번은 분 단위로 돈다고 정한다 (ISO-8601 기간 형식)
+    poll-interval: PT1M
 
 management:
   endpoints:

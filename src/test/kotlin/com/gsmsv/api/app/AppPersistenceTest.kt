@@ -50,6 +50,32 @@ class AppPersistenceTest
         private val transactionManager: PlatformTransactionManager,
     ) {
         @Test
+        fun `앱 수정 잠금 조회는 현재 앱을 반환한다`() {
+            val app = appRepository.saveAndFlush(app(Owner.User(USER_ID), "잠금 확인"))
+            entityManager.clear()
+
+            val locked = appRepository.findForUpdate(app.id)
+
+            assertEquals(app.id, locked?.id)
+            assertEquals(app.owner, locked?.owner)
+        }
+
+        @Test
+        fun `앱 삭제는 환경을 먼저 지운 뒤 앱을 지운다`() {
+            val app = appRepository.saveAndFlush(app(Owner.User(USER_ID), "삭제할 앱"))
+            entityManager.clear()
+            val loaded = reader.findById(app.id) ?: error("앱을 찾을 수 없습니다.")
+
+            assertEquals(1, environmentRepository.deleteAllByAppId(app.id))
+            appRepository.delete(loaded)
+            entityManager.flush()
+            entityManager.clear()
+
+            assertEquals(0, environmentRepository.countByAppId(app.id))
+            assertTrue(appRepository.findById(app.id).isEmpty)
+        }
+
+        @Test
         fun `앱과 기본 production 환경을 저장하고 GRN 로더로 조회한다`() {
             val app = appRepository.saveAndFlush(app(Owner.User(USER_ID), "  내 앱  "))
             entityManager.clear()

@@ -17,10 +17,15 @@ import com.gsmsv.api.team.dto.InviteMemberResponse
 import com.gsmsv.api.team.dto.ResubmitTeamRequest
 import com.gsmsv.api.team.dto.ResubmitTeamResponse
 import com.gsmsv.api.team.dto.TeamDetailResponse
+import com.gsmsv.api.team.dto.TeamDissolutionPreviewResponse
+import com.gsmsv.api.team.dto.TeamDissolutionRequestResponse
 import com.gsmsv.api.team.dto.TeamSummaryResponse
+import com.gsmsv.api.team.dto.TeamUsageResponse
 import com.gsmsv.api.team.service.TeamApiService
+import com.gsmsv.api.team.service.TeamDissolutionService
 import com.gsmsv.api.team.service.TeamInvitationService
 import com.gsmsv.api.team.service.TeamService
+import com.gsmsv.api.team.service.TeamUsageService
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -41,7 +46,32 @@ class TeamController(
     private val teamLoader: TeamLoader,
     private val permissionsResolver: PermissionsResolver,
     private val teamInvitationService: TeamInvitationService,
+    private val teamUsageService: TeamUsageService,
+    private val teamDissolutionService: TeamDissolutionService,
 ) {
+    @RequirePermission(Action.DISBAND_TEAM)
+    @GetMapping("/{team_id}/dissolution-preview")
+    fun previewDissolution(
+        @CurrentUser user: AuthenticatedUser,
+        @PathVariable("team_id") teamId: String,
+    ): TeamDissolutionPreviewResponse {
+        val actor = user.toActor()
+        val team = teamLoader.load(actor, teamId, Action.DISBAND_TEAM, teamService)
+        return teamDissolutionService.preview(actor, team)
+    }
+
+    @RequirePermission(Action.DISBAND_TEAM)
+    @PostMapping("/{team_id}/dissolution-request")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun requestDissolution(
+        @CurrentUser user: AuthenticatedUser,
+        @PathVariable("team_id") teamId: String,
+    ): TeamDissolutionRequestResponse {
+        val actor = user.toActor()
+        val team = teamLoader.load(actor, teamId, Action.DISBAND_TEAM, teamService)
+        return teamDissolutionService.request(actor, team)
+    }
+
     @RequirePermission(Action.INVITE_MEMBER)
     @PostMapping("/{team_id}/invitations")
     @ResponseStatus(HttpStatus.ACCEPTED)
@@ -111,12 +141,23 @@ class TeamController(
         return teamApiService.getTeamDetail(user.userId, team, permissions)
     }
 
+    @RequirePermission(Action.VIEW)
+    @GetMapping("/{team_id}/usage")
+    fun getTeamUsage(
+        @CurrentUser user: AuthenticatedUser,
+        @PathVariable("team_id") teamId: String,
+    ): TeamUsageResponse {
+        val team = teamLoader.load(user.toActor(), teamId, Action.VIEW, teamService)
+        return teamUsageService.get(team)
+    }
+
     companion object {
         private val TEAM_DETAIL_ACTIONS =
             listOf(
                 Action.INVITE_MEMBER,
                 Action.REMOVE_MEMBER,
                 Action.GRANT_DEVOPS,
+                Action.REVOKE_DEVOPS,
                 Action.TRANSFER_LEADER,
                 Action.DISBAND_TEAM,
                 Action.LEAVE_TEAM,

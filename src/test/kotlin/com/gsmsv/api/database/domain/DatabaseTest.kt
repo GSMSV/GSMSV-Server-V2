@@ -85,6 +85,19 @@ class DatabaseTest {
     }
 
     @Test
+    fun `삭제 중인 DB는 다시 삭제를 시작할 수 있고 삭제된 DB는 시작할 수 없다`() {
+        val database = newDatabase().apply { markActive() }
+        database.startDeleting()
+
+        assertEquals(true, database.canStartDeleting)
+        database.startDeleting()
+        database.markDeleted(Instant.parse("2026-11-20T00:00:00Z"))
+
+        assertEquals(false, database.canStartDeleting)
+        assertFailsWith<IllegalStateException> { database.startDeleting() }
+    }
+
+    @Test
     fun `삭제를 시작하지 않은 DB에는 삭제 표시가 없다`() {
         assertNull(newDatabase().deletedAt)
     }
@@ -111,6 +124,17 @@ class DatabaseTest {
     }
 
     @Test
+    fun `앞뒤 공백이 있거나 비었거나 30자를 넘거나 제어 문자가 든 이름은 받지 않는다`() {
+        val database = newDatabase()
+
+        for (name in listOf("", "   ", " 이름", "이름 ", "가".repeat(31), "주문\nDB", "주문\tDB", "주문\u0000DB")) {
+            assertFailsWith<IllegalArgumentException> { database.rename(name) }
+        }
+        database.rename("가".repeat(30))
+        assertEquals(30, database.name.length)
+    }
+
+    @Test
     fun `비밀번호는 처음에 없고 암호화한 값으로만 바꾼다`() {
         val database = newDatabase()
         assertEquals(null, database.passwordEncrypted)
@@ -119,6 +143,27 @@ class DatabaseTest {
 
         assertEquals("encrypted-value", database.passwordEncrypted)
         assertFailsWith<IllegalArgumentException> { database.changePassword(" ") }
+    }
+
+    @Test
+    fun `사용 중인 DB만 복원을 시작하고 끝나면 사용 중으로 돌아간다`() {
+        val database = newDatabase()
+        assertFailsWith<IllegalStateException> { database.startRestoring(PRE_RESTORE_ID) }
+        database.markActive()
+
+        database.startRestoring(PRE_RESTORE_ID)
+
+        assertEquals(DatabaseStatus.RESTORING, database.status)
+        assertEquals(PRE_RESTORE_ID, database.restorePreBackupId)
+        // 복원 중에는 다시 복원하거나 삭제를 시작할 수 없다
+        assertFailsWith<IllegalStateException> { database.startRestoring(PRE_RESTORE_ID) }
+        assertEquals(false, database.canStartDeleting)
+
+        database.finishRestoring()
+
+        assertEquals(DatabaseStatus.ACTIVE, database.status)
+        assertEquals(null, database.restorePreBackupId)
+        assertFailsWith<IllegalStateException> { database.finishRestoring() }
     }
 
     private fun newDatabase(owner: Owner = Owner.User(USER_ID)) =
@@ -135,6 +180,7 @@ class DatabaseTest {
         private const val DB_ID = "db-k3m9x2p7q4ta"
         private const val USER_ID = "user-a1b2c3d4e5f6"
         private const val TEAM_ID = "team-c3d4e5f6g7h8"
+        private const val PRE_RESTORE_ID = "backup-pre12345"
         private val EXPIRES_AT = Instant.parse("2026-12-01T00:00:00Z")
     }
 }
