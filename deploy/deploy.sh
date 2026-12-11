@@ -58,7 +58,15 @@ compose logs --tail 50 app || true
 if [ -n "$PREV_TAG" ]; then
   echo "이전 태그로 되돌린다: ${PREV_TAG}"
   export IMAGE_TAG="$PREV_TAG"
+  # 새 이미지가 기동에 실패해도 Flyway 마이그레이션은 이미 적용됐을 수 있다. 버전이 타임스탬프라(out-of-order)
+  # 이전 이미지의 최신 버전보다 앞선 새 마이그레이션은 future가 아니라 missing으로 잡혀 검증에 실패한다 (#281)
+  export SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS='*:missing,*:future'
   compose up -d app
-  health_check && echo "되돌리기 성공" || echo "되돌리기도 실패. 직접 확인 필요"
+  if health_check; then
+    echo "되돌리기 성공"
+  else
+    echo "되돌리기도 실패. 직접 확인 필요"
+    compose logs --tail 50 app || true
+  fi
 fi
 exit 1
