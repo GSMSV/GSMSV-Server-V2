@@ -20,6 +20,7 @@ import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.ResourceType
 import com.gsmsv.api.global.grn.SubResourceType
 import jakarta.persistence.EntityManager
+import org.hibernate.exception.ConstraintViolationException
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -32,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @Import(TestcontainersConfiguration::class)
 @SpringBootTest(properties = ["gsmsv.security.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q="])
@@ -84,18 +86,22 @@ class DeploymentPersistenceTest
             val service = saveService(app)
             val environmentId = app.environments.single().id
 
-            assertThrows<DataIntegrityViolationException> {
-                entityManager
-                    .createNativeQuery(
-                        "INSERT INTO app_deployments (id, app_id, service_id, environment_id, trigger_type, status, created_by, " +
-                            "created_at, updated_at) VALUES (?, ?, ?, ?, 'CONSOLE', 'QUEUED', ?, now(), now())",
-                    ).setParameter(1, IdGenerator.subResourceId(SubResourceType.DEPLOYMENT))
-                    .setParameter(2, app.id)
-                    .setParameter(3, service.id)
-                    .setParameter(4, environmentId)
-                    .setParameter(5, USER_ID)
-                    .executeUpdate()
-            }
+            // EntityManager로 직접 실행한 쿼리는 Spring 예외 변환을 거치지 않아 Hibernate 예외가 그대로 나온다
+            val error =
+                assertThrows<ConstraintViolationException> {
+                    entityManager
+                        .createNativeQuery(
+                            "INSERT INTO app_deployments (id, app_id, service_id, environment_id, trigger_type, status, created_by, " +
+                                "created_at, updated_at) VALUES (?, ?, ?, ?, 'CONSOLE', 'QUEUED', ?, now(), now())",
+                        ).setParameter(1, IdGenerator.subResourceId(SubResourceType.DEPLOYMENT))
+                        .setParameter(2, app.id)
+                        .setParameter(3, service.id)
+                        .setParameter(4, environmentId)
+                        .setParameter(5, USER_ID)
+                        .executeUpdate()
+                }
+
+            assertTrue(error.message.orEmpty().contains("chk_app_deployments_console_target"))
         }
 
         @Test

@@ -32,6 +32,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.context.request.RequestContextHolder
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -87,16 +88,23 @@ class AppServicePersistenceTest
             val second = saveApp()
             val service = saveWeb(second, "second-app")
 
+            // @SpringBootTest가 깔아 둔 가짜 요청에는 @RequirePermission 선언이 없어 로더가 거절한다. 요청 밖 호출로 부른다
+            val requestAttributes = RequestContextHolder.getRequestAttributes()
+            RequestContextHolder.resetRequestAttributes()
             val error =
-                assertThrows<BusinessException> {
-                    loader.load(
-                        UserActor(USER_ID),
-                        GrnParser.format(first.owner.id, first.id),
-                        service.id,
-                        Action.VIEW,
-                        appReader,
-                        serviceReader,
-                    )
+                try {
+                    assertThrows<BusinessException> {
+                        loader.load(
+                            UserActor(USER_ID),
+                            GrnParser.format(first.owner.id, first.id),
+                            service.id,
+                            Action.VIEW,
+                            appReader,
+                            serviceReader,
+                        )
+                    }
+                } finally {
+                    RequestContextHolder.setRequestAttributes(requestAttributes)
                 }
 
             assertEquals(ErrorCode.RESOURCE_NOT_FOUND, error.errorCode)
@@ -115,9 +123,13 @@ class AppServicePersistenceTest
             val app = saveApp()
             val service = saveWeb(app, "released-app")
             val environmentId = app.environments.single().id
+            // 운영의 삭제 마무리는 새 트랜잭션에서 앱을 다시 읽는다. 일괄 삭제는 영속성 컨텍스트에 남은 환경을 지우지 않으므로 같은 상태로 맞춘다
+            entityManager.flush()
+            entityManager.clear()
+            val stored = apps.findById(app.id).orElseThrow()
 
-            environments.deleteAllByAppId(app.id)
-            apps.delete(app)
+            environments.deleteAllByAppId(stored.id)
+            apps.delete(stored)
             entityManager.flush()
             entityManager.clear()
 
