@@ -12,6 +12,7 @@ import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
 import org.springframework.util.LinkedMultiValueMap
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
@@ -60,6 +61,7 @@ class HttpGithubAppClient(
                         .post()
                         .uri("/login/oauth/access_token")
                         .header(HttpHeaders.ACCEPT, "application/json")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .body(form)
                         .retrieve()
                         .body(String::class.java)
