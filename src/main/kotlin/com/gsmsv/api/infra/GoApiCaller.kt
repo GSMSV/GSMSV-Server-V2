@@ -38,8 +38,8 @@ class GoApiCaller(
                 .body(responseType)
         } ?: throw syncFailed(operation, "빈 응답")
 
-    /** 명령형 작업 요청. [headers]에는 `Idempotency-Key` 같은 요청별 헤더를 넣는다 */
-    fun <T : Any> post(
+    /** 명령형 작업의 선언형 요청 (서비스 배포처럼 받은 모양대로 맞춘다). 헤더는 [post]와 같다 */
+    fun <T : Any> put(
         operation: String,
         uri: String,
         uriVariables: Map<String, Any>,
@@ -49,10 +49,32 @@ class GoApiCaller(
     ): T =
         call(operation, notFoundAsNull = false) {
             restClient
-                .post()
+                .put()
                 .uri(uri, uriVariables)
                 .headers { h -> headers.forEach { (name, value) -> h.set(name, value) } }
                 .body(body)
+                .retrieve()
+                .body(responseType)
+        } ?: throw syncFailed(operation, "빈 응답")
+
+    /**
+     * 명령형 작업 요청. [headers]에는 `Idempotency-Key` 같은 요청별 헤더를 넣는다.
+     * [body]가 null이면 본문 없이 보낸다 (서비스 재시작처럼 본문이 없는 요청)
+     */
+    fun <T : Any> post(
+        operation: String,
+        uri: String,
+        uriVariables: Map<String, Any>,
+        headers: Map<String, String>,
+        body: Any?,
+        responseType: Class<T>,
+    ): T =
+        call(operation, notFoundAsNull = false) {
+            restClient
+                .post()
+                .uri(uri, uriVariables)
+                .headers { h -> headers.forEach { (name, value) -> h.set(name, value) } }
+                .let { spec -> if (body == null) spec else spec.body(body) }
                 .retrieve()
                 .body(responseType)
         } ?: throw syncFailed(operation, "빈 응답")
@@ -72,6 +94,23 @@ class GoApiCaller(
                 .uri(uri, uriVariables)
                 .headers { h -> headers.forEach { (name, value) -> h.set(name, value) } }
                 .body(body)
+                .retrieve()
+                .body(responseType)
+        } ?: throw syncFailed(operation, "빈 응답")
+
+    /** 지우기 요청. 이미 없어도 Go가 202로 답하는 자원(원터치 배포의 서비스·환경·앱)에 쓴다. 404도 실패로 바꾼다 */
+    fun <T : Any> delete(
+        operation: String,
+        uri: String,
+        uriVariables: Map<String, Any>,
+        headers: Map<String, String>,
+        responseType: Class<T>,
+    ): T =
+        call(operation, notFoundAsNull = false) {
+            restClient
+                .delete()
+                .uri(uri, uriVariables)
+                .headers { h -> headers.forEach { (name, value) -> h.set(name, value) } }
                 .retrieve()
                 .body(responseType)
         } ?: throw syncFailed(operation, "빈 응답")
