@@ -46,6 +46,16 @@ class FakeBuildInfraClientTest {
     }
 
     @Test
+    fun `같은 멱등 키에 요청이 다르면 Infra의 422처럼 GATEWAY_SYNC_FAILED로 실패한다`() {
+        client.createBuild(request, "op-build")
+
+        val e = assertFailsWith<BusinessException> { client.createBuild(request.copy(serviceId = "service-7u3q9x5a"), "op-build") }
+
+        assertEquals(ErrorCode.GATEWAY_SYNC_FAILED, e.errorCode)
+        assertEquals(1, client.createCalls.size)
+    }
+
+    @Test
     fun `끝난 빌드의 로그는 끝까지 읽은 것으로 준다`() {
         assertNull(client.getBuildLogs(request.deploymentId))
 

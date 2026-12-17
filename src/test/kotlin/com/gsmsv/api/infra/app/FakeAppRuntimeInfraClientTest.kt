@@ -43,11 +43,24 @@ class FakeAppRuntimeInfraClientTest {
     }
 
     @Test
-    fun `같은 멱등 키로 다시 부르면 처음 작업을 준다`() {
+    fun `같은 멱등 키로 같은 요청을 다시 부르면 처음 작업을 준다`() {
         val first = client.deployService(web, request, "op-deploy")
-        val again = client.deployService(web, request.copy(image = "img:2"), "op-deploy")
+        val again = client.deployService(web, request, "op-deploy")
 
         assertSame(first, again)
+        assertEquals(1, client.deployCalls.size)
+    }
+
+    @Test
+    fun `같은 멱등 키에 요청이 다르면 Infra의 422처럼 GATEWAY_SYNC_FAILED로 실패한다`() {
+        client.deployService(web, request, "op-deploy")
+        client.deleteService(worker, "op-delete")
+
+        val changedBody = assertFailsWith<BusinessException> { client.deployService(web, request.copy(image = "img:2"), "op-deploy") }
+        val otherTarget = assertFailsWith<BusinessException> { client.deleteService(web, "op-delete") }
+        val otherCommand = assertFailsWith<BusinessException> { client.restartService(worker, "op-delete") }
+
+        listOf(changedBody, otherTarget, otherCommand).forEach { assertEquals(ErrorCode.GATEWAY_SYNC_FAILED, it.errorCode) }
         assertEquals(1, client.deployCalls.size)
         assertEquals(request.image, client.getService(web)?.image)
     }

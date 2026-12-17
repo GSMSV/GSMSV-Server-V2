@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * 빌드는 받자마자 성공한 것으로 [FakeJobInfraClient]에 넣고, 계약의 이미지 이름 규칙(`{저장소}/{app_id}/{service_id}:{deployment_id}`)으로
  * 결과 이미지를 만든다. 로그는 끝까지 읽은(`complete`) 몇 줄을 준다.
- * 같은 멱등 키로 다시 부르면 처음 작업을 다시 준다. [failWith]를 지정하면 다음 호출부터 그 오류로 실패한다.
+ * 같은 멱등 키로 다시 부르면 처음 작업을 다시 준다. 같은 키에 요청이 다르면 Infra의 422처럼 `GATEWAY_SYNC_FAILED`로 실패한다. [failWith]를 지정하면 다음 호출부터 그 오류로 실패한다.
  */
 @Component
 @Profile(InfraProfiles.MOCK)
@@ -36,7 +36,9 @@ class FakeBuildInfraClient(
     val createCalls: MutableList<CreateCall> = CopyOnWriteArrayList()
 
     private val builds = ConcurrentHashMap<String, InfraBuildState>()
-    private val accepted = ConcurrentHashMap<String, InfraJobAccepted>()
+
+    /** 멱등 키별로 받은 요청과 돌려준 작업. 요청까지 기억해야 키 재사용을 가릴 수 있다 */
+    private val accepted = ConcurrentHashMap<String, Pair<InfraBuildRequest, InfraJobAccepted>>()
     private val jobSequence = AtomicLong()
     private val failure = AtomicReference<BusinessException?>(null)
 
@@ -64,7 +66,11 @@ class FakeBuildInfraClient(
         idempotencyKey: String,
     ): InfraJobAccepted {
         failure.get()?.let { throw it }
-        accepted[idempotencyKey]?.let { return it }
+        accepted[idempotencyKey]?.let { (previous, job) ->
+            // Infra는 같은 키에 본문이 다르면 422를 주고, Http 구현은 이를 GATEWAY_SYNC_FAILED로 바꾼다
+            if (previous != request) throw BusinessException(ErrorCode.GATEWAY_SYNC_FAILED)
+            return job
+        }
         if (builds.containsKey(request.deploymentId)) throw BusinessException(ErrorCode.CONFLICT)
 
         createCalls += CreateCall(request, idempotencyKey)
@@ -92,7 +98,7 @@ class FakeBuildInfraClient(
             ),
         )
         return InfraJobAccepted(jobId = jobId, status = "queued", queuePosition = 0)
-            .also { accepted[idempotencyKey] = it }
+            .also { accepted[idempotencyKey] = request to it }
     }
 
     override fun getBuild(deploymentId: String): InfraBuildState? {

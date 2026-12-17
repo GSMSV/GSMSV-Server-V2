@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * 작업은 받자마자 성공한 것으로 [FakeJobInfraClient]에 넣는다. 배포한 칸은 곧바로 `running`이고, `applied_key`는 그 배포의 멱등 키다.
  * 지우기는 Infra처럼 이미 없어도 작업을 받는다.
- * 같은 멱등 키로 다시 부르면 처음 작업을 다시 준다. [failWith]를 지정하면 다음 호출부터 그 오류로 실패한다.
+ * 같은 멱등 키로 다시 부르면 처음 작업을 다시 준다. 같은 키에 요청이 다르면 Infra의 422처럼 `GATEWAY_SYNC_FAILED`로 실패한다. [failWith]를 지정하면 다음 호출부터 그 오류로 실패한다.
  */
 @Component
 @Profile(InfraProfiles.MOCK)
@@ -40,6 +40,12 @@ class FakeAppRuntimeInfraClient(
     )
 
     data class ServiceCall(
+        val service: InfraServiceRef,
+        val idempotencyKey: String,
+    )
+
+    /** 재시작과 서비스 지우기는 인자가 같아 멱등 키 재사용을 가리려고 따로 둔다 */
+    private data class RestartCall(
         val service: InfraServiceRef,
         val idempotencyKey: String,
     )
@@ -62,7 +68,14 @@ class FakeAppRuntimeInfraClient(
     val deleteAppCalls: MutableList<AppCall> = CopyOnWriteArrayList()
 
     private val services = ConcurrentHashMap<InfraServiceRef, InfraServiceState>()
-    private val accepted = ConcurrentHashMap<String, InfraJobAccepted>()
+
+    /** 멱등 키별로 받은 요청과 돌려준 작업. 요청까지 기억해야 키 재사용을 가릴 수 있다 */
+    private data class Accepted(
+        val call: Any,
+        val job: InfraJobAccepted,
+    )
+
+    private val accepted = ConcurrentHashMap<String, Accepted>()
     private val jobSequence = AtomicLong()
     private val failure = AtomicReference<BusinessException?>(null)
 
@@ -93,9 +106,10 @@ class FakeAppRuntimeInfraClient(
         idempotencyKey: String,
     ): InfraJobAccepted {
         failure.get()?.let { throw it }
-        accepted[idempotencyKey]?.let { return it }
+        val call = DeployCall(service, request, idempotencyKey)
+        replay(idempotencyKey, call)?.let { return it }
 
-        deployCalls += DeployCall(service, request, idempotencyKey)
+        deployCalls += call
         val now = Instant.now(clock)
         services[service] =
             InfraServiceState(
@@ -109,7 +123,7 @@ class FakeAppRuntimeInfraClient(
                 startedAt = now,
                 observedAt = now,
             )
-        return accept(idempotencyKey, type = "service.deploy", resourceId = service.serviceId, lastStage = "rolling_out")
+        return accept(call, idempotencyKey, type = "service.deploy", resourceId = service.serviceId, lastStage = "rolling_out")
     }
 
     override fun getService(service: InfraServiceRef): InfraServiceState? {
@@ -123,13 +137,14 @@ class FakeAppRuntimeInfraClient(
         idempotencyKey: String,
     ): InfraJobAccepted? {
         failure.get()?.let { throw it }
-        accepted[idempotencyKey]?.let { return it }
+        val call = RestartCall(service, idempotencyKey)
+        replay(idempotencyKey, call)?.let { return it }
         val state = services[service] ?: return null
 
         restartCalls += ServiceCall(service, idempotencyKey)
         val now = Instant.now(clock)
         services[service] = state.copy(phase = "running", ready = true, restarts = 0, startedAt = now, observedAt = now)
-        return accept(idempotencyKey, type = "service.restart", resourceId = service.serviceId, lastStage = "rolling_out")
+        return accept(call, idempotencyKey, type = "service.restart", resourceId = service.serviceId, lastStage = "rolling_out")
     }
 
     override fun deleteService(
@@ -137,11 +152,12 @@ class FakeAppRuntimeInfraClient(
         idempotencyKey: String,
     ): InfraJobAccepted {
         failure.get()?.let { throw it }
-        accepted[idempotencyKey]?.let { return it }
+        val call = ServiceCall(service, idempotencyKey)
+        replay(idempotencyKey, call)?.let { return it }
 
-        deleteServiceCalls += ServiceCall(service, idempotencyKey)
+        deleteServiceCalls += call
         services.remove(service)
-        return accept(idempotencyKey, type = "service.delete", resourceId = service.serviceId, lastStage = "running")
+        return accept(call, idempotencyKey, type = "service.delete", resourceId = service.serviceId, lastStage = "running")
     }
 
     override fun getServiceLogs(
@@ -191,11 +207,12 @@ class FakeAppRuntimeInfraClient(
         idempotencyKey: String,
     ): InfraJobAccepted {
         failure.get()?.let { throw it }
-        accepted[idempotencyKey]?.let { return it }
+        val call = EnvironmentCall(appId, envId, idempotencyKey)
+        replay(idempotencyKey, call)?.let { return it }
 
-        deleteEnvironmentCalls += EnvironmentCall(appId, envId, idempotencyKey)
+        deleteEnvironmentCalls += call
         services.keys.removeIf { it.appId == appId && it.envId == envId }
-        return accept(idempotencyKey, type = "env.delete", resourceId = envId, lastStage = "running")
+        return accept(call, idempotencyKey, type = "env.delete", resourceId = envId, lastStage = "running")
     }
 
     override fun deleteApp(
@@ -203,14 +220,26 @@ class FakeAppRuntimeInfraClient(
         idempotencyKey: String,
     ): InfraJobAccepted {
         failure.get()?.let { throw it }
-        accepted[idempotencyKey]?.let { return it }
+        val call = AppCall(appId, idempotencyKey)
+        replay(idempotencyKey, call)?.let { return it }
 
-        deleteAppCalls += AppCall(appId, idempotencyKey)
+        deleteAppCalls += call
         services.keys.removeIf { it.appId == appId }
-        return accept(idempotencyKey, type = "app.delete", resourceId = appId, lastStage = "running")
+        return accept(call, idempotencyKey, type = "app.delete", resourceId = appId, lastStage = "running")
+    }
+
+    /** 같은 키로 처음과 같은 요청이 오면 처음 작업을, 처음이면 null을 준다. 요청이 다르면 Infra는 422를 주고 Http 구현은 이를 `GATEWAY_SYNC_FAILED`로 바꾼다 */
+    private fun replay(
+        idempotencyKey: String,
+        call: Any,
+    ): InfraJobAccepted? {
+        val previous = accepted[idempotencyKey] ?: return null
+        if (previous.call != call) throw BusinessException(ErrorCode.GATEWAY_SYNC_FAILED)
+        return previous.job
     }
 
     private fun accept(
+        call: Any,
         idempotencyKey: String,
         type: String,
         resourceId: String,
@@ -228,7 +257,7 @@ class FakeAppRuntimeInfraClient(
             ),
         )
         return InfraJobAccepted(jobId = jobId, status = "queued", queuePosition = 0)
-            .also { accepted[idempotencyKey] = it }
+            .also { accepted[idempotencyKey] = Accepted(call, it) }
     }
 
     private companion object {
