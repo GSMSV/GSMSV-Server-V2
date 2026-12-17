@@ -53,11 +53,12 @@ class FakeAppRuntimeInfraClientTest {
     }
 
     @Test
-    fun `없는 칸을 재시작하면 실패하고 있으면 끝난 작업을 준다`() {
-        assertFailsWith<BusinessException> { client.restartService(web, "op-restart-1") }
+    fun `없는 칸을 재시작하면 null이고 있으면 끝난 작업을 준다`() {
+        assertNull(client.restartService(web, "op-restart-1"))
+        assertEquals(0, client.restartCalls.size)
 
         client.deployService(web, request, "op-deploy")
-        val accepted = client.restartService(web, "op-restart-2")
+        val accepted = assertNotNull(client.restartService(web, "op-restart-2"))
 
         assertEquals("service.restart", jobs.getJob(accepted.jobId)?.type)
     }

@@ -44,8 +44,8 @@ class HttpAppRuntimeInfraClient(
     override fun restartService(
         service: InfraServiceRef,
         idempotencyKey: String,
-    ): InfraJobAccepted =
-        caller.post(
+    ): InfraJobAccepted? =
+        caller.postOrNull(
             operation = "service.restart",
             uri = "$SERVICE_URI/restart",
             uriVariables = service.variables(),

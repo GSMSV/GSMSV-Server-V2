@@ -134,7 +134,15 @@ class HttpAppRuntimeInfraClientTest {
             .andExpect(content().string(""))
             .andRespond(accepted("job-5q8m2x7n4w9k"))
 
-        assertEquals("job-5q8m2x7n4w9k", client.restartService(service, OPERATION_ID).jobId)
+        assertEquals("job-5q8m2x7n4w9k", client.restartService(service, OPERATION_ID)?.jobId)
+        server.verify()
+    }
+
+    @Test
+    fun `재시작할 서비스가 없어 Go가 404를 주면 null이다`() {
+        server.expect(requestTo("$serviceUrl/restart")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        assertNull(client.restartService(service, OPERATION_ID))
         server.verify()
     }
 

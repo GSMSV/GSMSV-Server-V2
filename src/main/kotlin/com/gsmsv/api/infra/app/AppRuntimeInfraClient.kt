@@ -34,11 +34,14 @@ interface AppRuntimeInfraClient {
     /** 칸의 실제 상태. 칸이 없으면 null이다. 작업 기록을 잃었을 때 [InfraServiceState.appliedKey]로 배포가 반영됐는지 본다 */
     fun getService(service: InfraServiceRef): InfraServiceState?
 
-    /** 이미지·설정은 그대로 두고 컨테이너만 다시 띄운다. 칸이 없으면 실패(`GATEWAY_SYNC_FAILED`)다 */
+    /**
+     * 이미지·설정은 그대로 두고 컨테이너만 다시 띄운다. 칸이 없으면 null이다 (만료 정지로 환경을 지웠거나 아직 배포하지 않은 칸).
+     * Infra 연동 실패와 가릴 수 있게 null로 돌려준다
+     */
     fun restartService(
         service: InfraServiceRef,
         idempotencyKey: String,
-    ): InfraJobAccepted
+    ): InfraJobAccepted?
 
     /** 칸을 지운다. 이미 없어도 작업을 받는다 */
     fun deleteService(

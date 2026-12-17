@@ -117,14 +117,14 @@ class FakeAppRuntimeInfraClient(
         return services[service]
     }
 
-    /** 칸이 없으면 Infra의 404처럼 실패한다. Http 구현과 같이 `GATEWAY_SYNC_FAILED`로 바뀐다 */
+    /** 칸이 없으면 Http 구현이 Infra의 404를 받을 때처럼 null이다 */
     override fun restartService(
         service: InfraServiceRef,
         idempotencyKey: String,
-    ): InfraJobAccepted {
+    ): InfraJobAccepted? {
         failure.get()?.let { throw it }
         accepted[idempotencyKey]?.let { return it }
-        val state = services[service] ?: throw BusinessException(ErrorCode.GATEWAY_SYNC_FAILED)
+        val state = services[service] ?: return null
 
         restartCalls += ServiceCall(service, idempotencyKey)
         val now = Instant.now(clock)

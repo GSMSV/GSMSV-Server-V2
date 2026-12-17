@@ -79,6 +79,26 @@ class GoApiCaller(
                 .body(responseType)
         } ?: throw syncFailed(operation, "빈 응답")
 
+    /** 대상이 없으면 Go가 404로 답하는 명령형 작업 요청 (서비스 재시작). 404면 null이고, 나머지는 [post]와 같다 */
+    fun <T : Any> postOrNull(
+        operation: String,
+        uri: String,
+        uriVariables: Map<String, Any>,
+        headers: Map<String, String>,
+        body: Any?,
+        responseType: Class<T>,
+    ): T? =
+        call(operation, notFoundAsNull = true) {
+            restClient
+                .post()
+                .uri(uri, uriVariables)
+                .headers { h -> headers.forEach { (name, value) -> h.set(name, value) } }
+                .let { spec -> if (body == null) spec else spec.body(body) }
+                .retrieve()
+                .body(responseType)
+                ?: throw syncFailed(operation, "빈 응답")
+        }
+
     /** 명령형 작업의 부분 변경 요청 (사양 바꾸기). 헤더는 [post]와 같다 */
     fun <T : Any> patch(
         operation: String,
