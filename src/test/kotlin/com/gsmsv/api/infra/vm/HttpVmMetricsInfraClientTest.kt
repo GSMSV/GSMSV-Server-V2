@@ -116,6 +116,41 @@ class HttpVmMetricsInfraClientTest {
         assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, e.errorCode)
     }
 
+    @Test
+    fun `points가 null이면 빈 목록이다`() {
+        server
+            .expect(requestTo("http://go.test/vms/$VM_ID/metrics?period=hour"))
+            .andRespond(withSuccess("""{"period":"hour","points":null}""", MediaType.APPLICATION_JSON))
+
+        assertTrue(client.getMetrics(VM_ID, VmMetricsPeriod.HOUR).isEmpty())
+    }
+
+    @Test
+    fun `Go가 500을 주면 503 UPSTREAM_UNAVAILABLE로 바꾼다`() {
+        server
+            .expect(requestTo("http://go.test/vms/$VM_ID/metrics?period=hour"))
+            .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR))
+
+        val e = assertFailsWith<BusinessException> { client.getMetrics(VM_ID, VmMetricsPeriod.HOUR) }
+
+        assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, e.errorCode)
+    }
+
+    @Test
+    fun `Go가 409를 주면 503 UPSTREAM_UNAVAILABLE로 바꾼다`() {
+        server
+            .expect(requestTo("http://go.test/vms/$VM_ID/metrics?period=hour"))
+            .andRespond(
+                withStatus(HttpStatus.CONFLICT)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"code":"INVALID_STATE","retryable":false,"request_id":"r"}"""),
+            )
+
+        val e = assertFailsWith<BusinessException> { client.getMetrics(VM_ID, VmMetricsPeriod.HOUR) }
+
+        assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, e.errorCode)
+    }
+
     private companion object {
         const val VM_ID = "vm-k3m9x2p7q4ta"
     }
