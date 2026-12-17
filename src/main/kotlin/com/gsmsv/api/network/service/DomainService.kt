@@ -174,7 +174,7 @@ class DomainService(
         val (active, unrouted) = domains.partition { it.vmId in internalIps }
         val routes =
             active.map {
-                HttpsRoute(id = it.id, host = hostOf(it.subdomain), upstream = "${internalIps.getValue(it.vmId)}:${it.internalPort}")
+                HttpsRoute.toVm(id = it.id, host = hostOf(it.subdomain), upstream = "${internalIps.getValue(it.vmId)}:${it.internalPort}")
             }
         networkInfraClient.syncHttpsRoutes(routes)
         active.forEach { it.markSynced() }

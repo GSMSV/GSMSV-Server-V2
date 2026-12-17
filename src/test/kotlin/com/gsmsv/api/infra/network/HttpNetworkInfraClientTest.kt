@@ -70,12 +70,47 @@ class HttpNetworkInfraClientTest {
             .expect(requestTo("http://go.test/https/routes"))
             .andExpect(method(HttpMethod.PUT))
             .andExpect(header("X-Internal-Secret", "test-secret"))
-            .andExpect(content().json("""{"routes":[{"id":"dom-abcd1234","host":"a.example.test","upstream":"192.0.2.10:8080"}]}"""))
-            .andRespond(withSuccess("""{"applied":true}""", MediaType.APPLICATION_JSON))
+            .andExpect(
+                content().json("""{"routes":[{"id":"dom-abcd1234","host":"a.example.test","upstream":"192.0.2.10:8080"}]}""", true),
+            ).andRespond(withSuccess("""{"applied":true}""", MediaType.APPLICATION_JSON))
 
-        val result = client.syncHttpsRoutes(listOf(HttpsRoute("dom-abcd1234", "a.example.test", "192.0.2.10:8080")))
+        val result = client.syncHttpsRoutes(listOf(HttpsRoute.toVm("dom-abcd1234", "a.example.test", "192.0.2.10:8080")))
 
         assertEquals(RouteSyncResult(applied = true), result)
+    }
+
+    @Test
+    fun `원터치 배포 칸으로 보내는 라우트는 service만 싣고 upstream은 싣지 않는다`() {
+        server
+            .expect(requestTo("http://go.test/https/routes"))
+            .andExpect(method(HttpMethod.PUT))
+            .andExpect(
+                content().json(
+                    """
+                    {"routes":[{"id":"domain-abcd1234","host":"b.example.test",
+                      "service":{"app_id":"app-abcd1234efgh","env_id":"env-abcd1234","service_id":"service-abcd1234"}}]}
+                    """.trimIndent(),
+                    true,
+                ),
+            ).andRespond(withSuccess("""{"applied":true}""", MediaType.APPLICATION_JSON))
+
+        val route =
+            HttpsRoute.toService(
+                "domain-abcd1234",
+                "b.example.test",
+                HttpsRouteService(appId = "app-abcd1234efgh", envId = "env-abcd1234", serviceId = "service-abcd1234"),
+            )
+        val result = client.syncHttpsRoutes(listOf(route))
+
+        assertEquals(RouteSyncResult(applied = true), result)
+    }
+
+    @Test
+    fun `HTTPS 라우트는 upstream과 service를 함께 갖거나 둘 다 없을 수 없다`() {
+        val service = HttpsRouteService("app-abcd1234efgh", "env-abcd1234", "service-abcd1234")
+
+        assertFailsWith<IllegalArgumentException> { HttpsRoute("domain-abcd1234", "a.example.test", "192.0.2.10:8080", service) }
+        assertFailsWith<IllegalArgumentException> { HttpsRoute("domain-abcd1234", "a.example.test") }
     }
 
     @Test
