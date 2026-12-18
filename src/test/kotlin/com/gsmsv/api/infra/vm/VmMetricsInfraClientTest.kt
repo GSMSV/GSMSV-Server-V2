@@ -5,6 +5,7 @@ import com.gsmsv.api.global.exception.ErrorCode
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
+import org.springframework.web.client.RestClient
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -50,25 +51,20 @@ class VmMetricsInfraClientTest {
     }
 
     @Test
-    fun `운영용 구현은 모의 값을 내보내지 않고 항상 503이다`() {
-        val error = assertThrows<BusinessException> { UnavailableVmMetricsInfraClient().getMetrics(VM_ID, VmMetricsPeriod.HOUR) }
-
-        assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, error.errorCode)
-    }
-
-    @Test
-    fun `프로필에 따라 모의 구현과 운영용 구현 중 하나만 뜬다`() {
+    fun `프로필에 따라 모의 구현과 실제 구현 중 하나만 뜬다`() {
         val runner =
-            ApplicationContextRunner().withUserConfiguration(
-                FakeVmMetricsInfraClient::class.java,
-                UnavailableVmMetricsInfraClient::class.java,
-            )
+            ApplicationContextRunner()
+                .withBean(RestClient::class.java, { RestClient.create() })
+                .withUserConfiguration(
+                    FakeVmMetricsInfraClient::class.java,
+                    HttpVmMetricsInfraClient::class.java,
+                )
 
         runner.withInitializer { it.environment.setActiveProfiles("local") }.run { context ->
             assertIs<FakeVmMetricsInfraClient>(context.getBean(VmMetricsInfraClient::class.java))
         }
         runner.withInitializer { it.environment.setActiveProfiles("prod") }.run { context ->
-            assertIs<UnavailableVmMetricsInfraClient>(context.getBean(VmMetricsInfraClient::class.java))
+            assertIs<HttpVmMetricsInfraClient>(context.getBean(VmMetricsInfraClient::class.java))
         }
     }
 
