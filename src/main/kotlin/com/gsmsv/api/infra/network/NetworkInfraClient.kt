@@ -1,6 +1,7 @@
 package com.gsmsv.api.infra.network
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.annotation.JsonValue
 
@@ -62,10 +63,43 @@ data class VmFirewallRule(
     @param:JsonProperty("source") val source: String? = null,
 )
 
+/**
+ * HTTPS 라우트 한 개. 계약의 `oneOf`대로 보낼 곳은 [upstream](VM)과 [service](원터치 배포 칸) 가운데 하나만 갖는다.
+ * 비어 있는 쪽은 JSON에 싣지 않는다
+ */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 data class HttpsRoute(
     @param:JsonProperty("id") val id: String,
     @param:JsonProperty("host") val host: String,
-    @param:JsonProperty("upstream") val upstream: String,
+    /** VM으로 보낼 곳. `{내부 IP}:{포트}` */
+    @param:JsonProperty("upstream") val upstream: String? = null,
+    @param:JsonProperty("service") val service: HttpsRouteService? = null,
+) {
+    init {
+        // 둘 다 있거나 둘 다 없으면 Go가 어느 쪽으로 보낼지 정할 수 없다
+        require((upstream == null) != (service == null)) { "HTTPS 라우트는 upstream과 service 가운데 하나만 가져야 한다" }
+    }
+
+    companion object {
+        fun toVm(
+            id: String,
+            host: String,
+            upstream: String,
+        ): HttpsRoute = HttpsRoute(id = id, host = host, upstream = upstream)
+
+        fun toService(
+            id: String,
+            host: String,
+            service: HttpsRouteService,
+        ): HttpsRoute = HttpsRoute(id = id, host = host, service = service)
+    }
+}
+
+/** 원터치 배포의 칸(앱·환경·서비스) */
+data class HttpsRouteService(
+    @param:JsonProperty("app_id") val appId: String,
+    @param:JsonProperty("env_id") val envId: String,
+    @param:JsonProperty("service_id") val serviceId: String,
 )
 
 // added·removed의 형식(개수/목록)은 명세에 없다. 개수로 받고, Go 명세가 정해지면 맞춘다
