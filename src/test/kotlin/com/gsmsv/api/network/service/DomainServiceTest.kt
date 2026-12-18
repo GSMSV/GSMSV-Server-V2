@@ -3,6 +3,7 @@ package com.gsmsv.api.network.service
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.response.FieldErrorDetail
 import com.gsmsv.api.infra.network.FakeNetworkInfraClient
 import com.gsmsv.api.infra.network.HttpsRoute
 import com.gsmsv.api.network.config.HttpsDomainProperties
@@ -239,6 +240,16 @@ class DomainServiceTest {
         val error = assertThrows<BusinessException> { service.update(domain, "racing", null) }
 
         assertEquals(ErrorCode.ALREADY_EXISTS, error.errorCode)
+    }
+
+    @Test
+    fun `바꿀 칸이 하나도 없으면 잠그기 전에 칸 이름 없이 400 VALIDATION_FAILED다`() {
+        val error = assertThrows<BusinessException> { service.update(HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080), null, null) }
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
+        assertEquals(mapOf("fields" to listOf(FieldErrorDetail(null, "적어도 한 칸은 보내야 합니다."))), error.details)
+        verify(exactly = 0) { routeLock.lock() }
+        assertTrue(infraClient.routeSyncCalls.isEmpty())
     }
 
     @Test
