@@ -27,7 +27,7 @@ jobs:
       security-events: write
     steps:
       # CI가 검사한 커밋을 그대로 빌드한다
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
@@ -70,7 +70,7 @@ jobs:
       # 결과를 Security 탭(code scanning)에 올린다. github/* 액션이라 정책상 허용된다
       - name: 스캔 결과 업로드
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy.sarif
           category: trivy-image
