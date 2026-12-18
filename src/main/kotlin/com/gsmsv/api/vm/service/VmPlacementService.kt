@@ -100,8 +100,8 @@ class VmPlacementService(
         if (!node.online) return null
         val total = node.total ?: return null
         val configured = node.configured ?: return null
-        // Proxmox가 vCPU로 나눠 주는 단위는 논리 CPU(스레드)다
-        val vcpuCap = floor(total.cpuThreads * properties.cpuOvercommit).toLong()
+        // 논리 스레드 수가 아니라 물리 코어 수에 곱한다 (quota.md 1장). 관리자 노드 현황(11.13)과 같은 기준이다
+        val vcpuCap = floor(total.cpuCores * properties.cpuOvercommit).toLong()
         val memoryCap = total.memoryMb - properties.reservedMemoryMb
         val ssdCap = floor(total.ssdGb * properties.ssdUsableRatio).toLong()
         return NodeFree(
