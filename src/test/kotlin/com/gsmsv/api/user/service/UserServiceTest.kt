@@ -55,4 +55,22 @@ class UserServiceTest {
         assertEquals(UserStatus.INACTIVE, updatedUser.status)
         verify(exactly = 0) { userRepository.save(any()) }
     }
+
+    @Test
+    fun `이름 일괄 조회는 탈퇴한 사용자를 빼고 한 번에 찾는다`() {
+        val active = User(id = "user-a1b2c3d4e5f6", dataGsmId = "1", email = "a@example.com", name = "홍길동")
+        val left =
+            User(id = "user-z9y8x7w6v5t4", dataGsmId = "2", email = "b@example.com", name = "김탈퇴")
+                .apply { withdraw() }
+        every { userRepository.findAllById(setOf(active.id, left.id)) } returns listOf(active, left)
+
+        assertEquals(mapOf(active.id to "홍길동"), userService.findActiveNamesByIds(setOf(active.id, left.id)))
+    }
+
+    @Test
+    fun `찾을 사용자가 없으면 DB를 읽지 않는다`() {
+        assertEquals(emptyMap(), userService.findActiveNamesByIds(emptySet()))
+
+        verify(exactly = 0) { userRepository.findAllById(any()) }
+    }
 }

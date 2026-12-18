@@ -12,6 +12,8 @@ import com.gsmsv.api.notification.dto.NotificationSettingsResponse
 import com.gsmsv.api.notification.dto.UpdateNotificationSettingItem
 import com.gsmsv.api.notification.dto.UpdateNotificationSettingsResponse
 import com.gsmsv.api.notification.repository.NotificationSettingRepository
+import com.gsmsv.api.user.domain.ConnectionProvider
+import com.gsmsv.api.user.service.UserConnectionService
 import com.gsmsv.api.user.service.UserService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -20,12 +22,17 @@ import org.springframework.transaction.annotation.Transactional
 class NotificationSettingService(
     private val settingRepository: NotificationSettingRepository,
     private val userService: UserService,
+    private val userConnectionService: UserConnectionService,
 ) {
     @Transactional(readOnly = true)
     fun get(userId: String): NotificationSettingsResponse {
         val email = userService.findSummariesByIds(listOf(userId))[userId]?.email.orEmpty()
         return NotificationSettingsResponse(
-            channels = NotificationChannelsResponse(email, DiscordChannelResponse(DISCORD_CONNECTED)),
+            channels =
+                NotificationChannelsResponse(
+                    email,
+                    DiscordChannelResponse(userConnectionService.isConnected(userId, ConnectionProvider.DISCORD)),
+                ),
             items = items(userId),
         )
     }
@@ -85,9 +92,4 @@ class NotificationSettingService(
     }
 
     private fun invalid(message: String) = BusinessException(ErrorCode.VALIDATION_FAILED, message = message)
-
-    companion object {
-        /** Discord 계정 연결(Auth 2.x)이 생기기 전까지 연결된 사용자는 없다 */
-        const val DISCORD_CONNECTED = false
-    }
 }

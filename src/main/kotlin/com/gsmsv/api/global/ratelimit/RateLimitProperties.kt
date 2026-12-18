@@ -21,7 +21,8 @@ data class RateLimitProperties(
 ) {
     /**
      * [paths]에 맞는 요청을 [key] 기준으로 [window] 동안 [limit]회까지 받는다.
-     * [paths]는 Spring `PathPattern` 문법이다.
+     * [paths]는 Spring `PathPattern` 문법이다. [methods]가 비어 있으면 모든 메서드에 적용한다
+     * (같은 경로의 조회와 생성처럼 한도가 다를 때 나눈다).
      */
     data class Rule(
         @field:NotBlank val name: String,
@@ -29,6 +30,7 @@ data class RateLimitProperties(
         val key: Key,
         @field:Positive val limit: Int,
         val window: Duration = Duration.ofMinutes(1),
+        val methods: List<String> = emptyList(),
     )
 
     enum class Key {

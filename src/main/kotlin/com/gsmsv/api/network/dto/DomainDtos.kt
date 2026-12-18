@@ -18,6 +18,24 @@ data class CreateDomainRequest(
     val internalPort: Int?,
 )
 
+/** 5.12 요청. 두 칸 모두 선택이고, 보낸 칸만 바꾼다. 규칙은 5.11과 같다 */
+data class UpdateDomainRequest(
+    @field:Size(min = 1, max = 63)
+    @field:Pattern(regexp = "^[a-z0-9-]+$", message = "영문 소문자·숫자·하이픈(-)만 쓸 수 있습니다.")
+    val subdomain: String? = null,
+    @field:Min(1)
+    @field:Max(65535)
+    val internalPort: Int? = null,
+)
+
+/** 5.12 응답 */
+data class UpdateDomainResponse(
+    val id: String,
+    val url: String,
+    val internalPort: Int,
+    val syncStatus: String,
+)
+
 data class DomainResponse(
     val id: String,
     val subdomain: String,

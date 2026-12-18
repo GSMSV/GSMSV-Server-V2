@@ -9,8 +9,10 @@ import org.springframework.beans.TypeMismatchException
 import org.springframework.context.MessageSourceResolvable
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatusCode
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.validation.FieldError
 import org.springframework.validation.method.ParameterErrors
 import org.springframework.web.HttpMediaTypeNotSupportedException
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.context.request.RequestAttributes
 import org.springframework.web.context.request.WebRequest
 import org.springframework.web.method.annotation.HandlerMethodValidationException
+import org.springframework.web.multipart.MaxUploadSizeExceededException
 import org.springframework.web.servlet.NoHandlerFoundException
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler
 import org.springframework.web.servlet.resource.NoResourceFoundException
@@ -44,6 +47,8 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
         ResponseEntity
             .status(exception.errorCode.status)
             .headers(exception.responseHeaders)
+            // SSE 요청(Accept: text/event-stream)이 스트림을 열기 전에 실패해도 JSON 오류로 답하도록 형식을 정해 둔다
+            .contentType(MediaType.APPLICATION_JSON)
             .body(
                 ErrorResponse(
                     exception.errorCode.name,
@@ -52,6 +57,16 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
                     exception.details,
                 ),
             )
+
+    /** 같은 행을 동시에 바꿔 늦게 커밋한 쪽이 밀린 경우. 다시 조회해서 시도하면 된다 */
+    @ExceptionHandler(ObjectOptimisticLockingFailureException::class)
+    fun handleOptimisticLockingFailure(
+        exception: ObjectOptimisticLockingFailureException,
+        request: HttpServletRequest,
+    ): ResponseEntity<ErrorResponse> {
+        log.warn { "동시 변경으로 저장하지 못했습니다. entity=${exception.persistentClassName}" }
+        return errorResponse(ErrorCode.CONFLICT, requestIdOf(request))
+    }
 
     @ExceptionHandler(Exception::class)
     fun handleUnexpectedException(
@@ -172,6 +187,7 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
             exception is NoResourceFoundException || exception is NoHandlerFoundException -> ErrorCode.ENDPOINT_NOT_FOUND
             exception is HttpRequestMethodNotSupportedException -> ErrorCode.METHOD_NOT_ALLOWED
             exception is HttpMediaTypeNotSupportedException -> ErrorCode.UNSUPPORTED_MEDIA_TYPE
+            exception is MaxUploadSizeExceededException -> ErrorCode.PAYLOAD_TOO_LARGE
             statusCode.is4xxClientError -> ErrorCode.INVALID_REQUEST
             else -> ErrorCode.INTERNAL
         }

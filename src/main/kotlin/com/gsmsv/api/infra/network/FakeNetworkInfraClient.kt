@@ -24,6 +24,14 @@ class FakeNetworkInfraClient : NetworkInfraClient {
     val portSyncCalls: MutableList<PortSyncCall> = CopyOnWriteArrayList()
     val routeSyncCalls: MutableList<List<HttpsRoute>> = CopyOnWriteArrayList()
 
+    data class FirewallSyncCall(
+        val vmId: String,
+        val enabled: Boolean,
+        val rules: List<VmFirewallRule>,
+    )
+
+    val firewallSyncCalls: MutableList<FirewallSyncCall> = CopyOnWriteArrayList()
+
     private val portsByVm = ConcurrentHashMap<String, List<VmPortRule>>()
     private val failure = AtomicReference<BusinessException?>(null)
 
@@ -33,11 +41,15 @@ class FakeNetworkInfraClient : NetworkInfraClient {
     /** 마지막에 받은 HTTPS 라우트 전체 목록 */
     fun currentRoutes(): List<HttpsRoute> = routeSyncCalls.lastOrNull().orEmpty()
 
+    /** VM별로 마지막에 받은 방화벽 상태. 받은 적이 없으면 null */
+    fun currentFirewall(vmId: String): FirewallSyncCall? = firewallSyncCalls.lastOrNull { it.vmId == vmId }
+
     fun failWith(exception: BusinessException?) = failure.set(exception)
 
     fun reset() {
         portSyncCalls.clear()
         routeSyncCalls.clear()
+        firewallSyncCalls.clear()
         portsByVm.clear()
         failure.set(null)
     }
@@ -58,6 +70,23 @@ class FakeNetworkInfraClient : NetworkInfraClient {
         val after = ports.map { it.id }.toSet()
         if (ports.isEmpty()) portsByVm.remove(vmId)
         return PortSyncResult(applied = true, added = (after - before).size, removed = (before - after).size)
+    }
+
+    override fun syncVmFirewall(
+        vmId: String,
+        enabled: Boolean,
+        rules: List<VmFirewallRule>,
+    ): FirewallSyncResult {
+        failure.get()?.let { throw it }
+        val before =
+            currentFirewall(vmId)
+                ?.rules
+                .orEmpty()
+                .map { it.id }
+                .toSet()
+        firewallSyncCalls += FirewallSyncCall(vmId, enabled, rules)
+        val after = rules.map { it.id }.toSet()
+        return FirewallSyncResult(applied = true, added = (after - before).size, removed = (before - after).size)
     }
 
     override fun syncHttpsRoutes(routes: List<HttpsRoute>): RouteSyncResult {

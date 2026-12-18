@@ -6,6 +6,7 @@ import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class VmTest {
     @Test
@@ -42,6 +43,8 @@ class VmTest {
         vm.startDeleting()
 
         assertEquals(VmStatus.DELETING, vm.status)
+        // 삭제 중이어도 한도에 다시 세지 않도록 실패 표시가 남는다
+        assertTrue(vm.creationFailed)
     }
 
     @Test
@@ -79,6 +82,68 @@ class VmTest {
         vm.markInitialized()
 
         assertEquals(true, vm.initialized)
+    }
+
+    @Test
+    fun `지난 삭제가 실패해 삭제 중에 남은 VM은 삭제를 다시 시작할 수 있다`() {
+        val vm = newVm()
+        vm.markActive("192.0.2.5")
+        vm.startDeleting()
+
+        vm.startDeleting()
+
+        assertEquals(VmStatus.DELETING, vm.status)
+    }
+
+    @Test
+    fun `전원 동작은 만드는 중·삭제 중·만료·초기 설정 중에 막는다`() {
+        val creating = newVm()
+        assertEquals(VmBlock.NOT_READY, creating.powerBlock(VmPowerAction.START))
+
+        val active = newVm().apply { markActive("192.0.2.5") }
+        // 초기 설정 중에는 켜기만 된다
+        assertEquals(null, active.powerBlock(VmPowerAction.START))
+        assertEquals(VmBlock.INITIALIZING, active.powerBlock(VmPowerAction.STOP))
+        assertEquals(VmBlock.INITIALIZING, active.powerBlock(VmPowerAction.SHUTDOWN))
+        assertEquals(VmBlock.INITIALIZING, active.powerBlock(VmPowerAction.REBOOT))
+
+        val suspended = newVm().apply { markActive("192.0.2.6") }.apply { markInitialized() }.apply { suspend() }
+        assertEquals(VmBlock.EXPIRED, suspended.powerBlock(VmPowerAction.START))
+        assertEquals(VmBlock.EXPIRED, suspended.powerBlock(VmPowerAction.REBOOT))
+        assertEquals(null, suspended.powerBlock(VmPowerAction.STOP))
+
+        val deleting = newVm().apply { markActive("192.0.2.7") }.apply { startDeleting() }
+        assertEquals(VmBlock.WRONG_STATE, deleting.powerBlock(VmPowerAction.START))
+    }
+
+    @Test
+    fun `사양 변경은 사용 중일 때만 접수하고 끝나면 실제 사양으로 맞춘 뒤 목표 값을 지운다`() {
+        val vm = newVm()
+        assertEquals(VmBlock.NOT_READY, vm.resizeBlock())
+        vm.markActive("192.0.2.5")
+        assertFailsWith<IllegalArgumentException> { vm.requestResize(2, 4, 10) }
+
+        vm.requestResize(4, 8, 40)
+        assertEquals(listOf(4, 8, 40), listOf(vm.pendingVcpu, vm.pendingRamGb, vm.pendingSsdGb))
+        assertEquals(listOf(2, 4, 20), listOf(vm.vcpu, vm.ramGb, vm.ssdGb))
+
+        // 디스크만 늘어난 채 실패한 경우처럼 실제 값으로 맞춘다
+        vm.applySpec(2, 4, 40)
+        assertEquals(listOf(2, 4, 40), listOf(vm.vcpu, vm.ramGb, vm.ssdGb))
+        assertEquals(listOf(null, null, null), listOf(vm.pendingVcpu, vm.pendingRamGb, vm.pendingSsdGb))
+
+        vm.suspend()
+        assertEquals(VmBlock.EXPIRED, vm.resizeBlock())
+    }
+
+    @Test
+    fun `이름과 사용 목적은 따로 바꾼다`() {
+        val vm = newVm()
+
+        vm.changePurpose("배포 서버")
+
+        assertEquals("내 서버", vm.name)
+        assertEquals("배포 서버", vm.purpose)
     }
 
     private fun newVm(owner: Owner = Owner.User(USER_ID)) =

@@ -51,9 +51,32 @@ class HttpsDomain(
     override val parentId: String
         get() = vmId
 
+    /**
+     * 서브도메인이나 내부 포트를 바꾼다 (5.12). `null`인 칸은 그대로 둔다. [id]는 바꾸지 않는다 (23번 4.11).
+     * 바뀐 내용은 게이트웨이에 다시 반영해야 하므로 `pending`으로 돌린다. 바뀐 게 없으면 상태도 그대로 둔다
+     *
+     * @return 바뀐 칸이 있으면 true
+     */
+    fun change(
+        subdomain: String?,
+        internalPort: Int?,
+    ): Boolean {
+        val changed = (subdomain != null && subdomain != this.subdomain) || (internalPort != null && internalPort != this.internalPort)
+        if (!changed) return false
+        subdomain?.let { this.subdomain = it }
+        internalPort?.let { this.internalPort = it }
+        syncStatus = SyncStatus.PENDING
+        return true
+    }
+
     /** 게이트웨이가 이 도메인이 든 라우트 목록 전체를 반영했을 때 */
     fun markSynced() {
         syncStatus = SyncStatus.SYNCED
+    }
+
+    /** 게이트웨이에 반영한 라우트 목록에서 이 도메인이 빠졌을 때 (VM 삭제 중 등). 다시 들어가기 전까지 `pending`이다 */
+    fun markUnrouted() {
+        syncStatus = SyncStatus.PENDING
     }
 
     @PreUpdate

@@ -93,6 +93,19 @@ class DomainServiceTest {
     }
 
     @Test
+    fun `라우트에서 빠진 도메인은 synced였어도 pending으로 바꾼다`() {
+        // 삭제를 시작해 활성 목록에서 빠진 VM의 도메인
+        val deleting = HttpsDomain("domain-7m3k9p2x", OTHER_VM, "old-app", 3000).also { it.markSynced() }
+        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(deleting)
+        every { vmService.internalIpsOf(any()) } returns emptyMap()
+
+        service.resyncRoutes()
+
+        assertTrue(infraClient.currentRoutes().isEmpty())
+        assertEquals(SyncStatus.PENDING, deleting.syncStatus)
+    }
+
+    @Test
     fun `예약어는 400 VALIDATION_FAILED다`() {
         val error = assertThrows<BusinessException> { service.create(activeVm(), "admin", 8080) }
 
@@ -160,6 +173,113 @@ class DomainServiceTest {
         assertEquals(SyncStatus.PENDING, saved.captured.syncStatus)
     }
 
+    @Test
+    fun `수정하면 id는 그대로 두고 바뀐 서브도메인과 포트로 라우트 전체를 다시 반영한다`() {
+        val vm = activeVm()
+        val domain = HttpsDomain(DOMAIN_ID, vm.id, "my-app", 8080).also { it.markSynced() }
+        every { domainRepository.existsBySubdomain("new-app") } returns false
+        every { domainRepository.saveAndFlush(domain) } returns domain
+        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(domain)
+        every { vmService.internalIpsOf(setOf(vm.id)) } returns mapOf(vm.id to VM_IP)
+
+        val response = service.update(domain, "new-app", 3000)
+
+        verify { routeLock.lock() }
+        assertEquals(DOMAIN_ID, response.id)
+        assertEquals("https://new-app.example.com", response.url)
+        assertEquals(3000, response.internalPort)
+        assertEquals("synced", response.syncStatus)
+        assertEquals(listOf(HttpsRoute(DOMAIN_ID, "new-app.example.com", "$VM_IP:3000")), infraClient.currentRoutes())
+    }
+
+    @Test
+    fun `포트만 보내면 서브도메인은 그대로 두고 겹침 검사도 하지 않는다`() {
+        val vm = activeVm()
+        val domain = HttpsDomain(DOMAIN_ID, vm.id, "my-app", 8080)
+        every { domainRepository.saveAndFlush(domain) } returns domain
+        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(domain)
+        every { vmService.internalIpsOf(any()) } returns mapOf(vm.id to VM_IP)
+
+        val response = service.update(domain, null, 3000)
+
+        assertEquals("https://my-app.example.com", response.url)
+        assertEquals(3000, response.internalPort)
+        verify(exactly = 0) { domainRepository.existsBySubdomain(any()) }
+    }
+
+    @Test
+    fun `자기 서브도메인을 그대로 보내면 겹침이 아니고 바뀐 게 없으면 반영하지 않는다`() {
+        val domain = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080).also { it.markSynced() }
+
+        val response = service.update(domain, "my-app", 8080)
+
+        assertEquals("synced", response.syncStatus)
+        assertTrue(infraClient.routeSyncCalls.isEmpty())
+        verify(exactly = 0) { domainRepository.existsBySubdomain(any()) }
+        verify(exactly = 0) { domainRepository.saveAndFlush(any<HttpsDomain>()) }
+    }
+
+    @Test
+    fun `다른 도메인이 쓰는 서브도메인으로 바꾸면 409 ALREADY_EXISTS다`() {
+        val domain = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080)
+        every { domainRepository.existsBySubdomain("taken") } returns true
+
+        val error = assertThrows<BusinessException> { service.update(domain, "taken", null) }
+
+        assertEquals(ErrorCode.ALREADY_EXISTS, error.errorCode)
+        assertEquals("my-app", domain.subdomain)
+    }
+
+    @Test
+    fun `수정을 저장하다 유니크 제약에 걸리면 409 ALREADY_EXISTS다`() {
+        val domain = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080)
+        every { domainRepository.existsBySubdomain("racing") } returns false
+        every { domainRepository.saveAndFlush(domain) } throws DataIntegrityViolationException("duplicate")
+
+        val error = assertThrows<BusinessException> { service.update(domain, "racing", null) }
+
+        assertEquals(ErrorCode.ALREADY_EXISTS, error.errorCode)
+    }
+
+    @Test
+    fun `예약어로 바꾸면 잠그기 전에 400 VALIDATION_FAILED다`() {
+        val error = assertThrows<BusinessException> { service.update(HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080), "admin", null) }
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
+        verify(exactly = 0) { routeLock.lock() }
+    }
+
+    @Test
+    fun `삭제하면 레코드를 지우고 남은 도메인만으로 라우트를 교체해 지운 라우트가 남지 않는다`() {
+        val vm = activeVm()
+        val removed = HttpsDomain(DOMAIN_ID, vm.id, "my-app", 8080)
+        val other = HttpsDomain("domain-7m3k9p2x", OTHER_VM, "other", 3000)
+        every { domainRepository.delete(removed) } returns Unit
+        every { domainRepository.flush() } returns Unit
+        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(other)
+        every { vmService.internalIpsOf(setOf(OTHER_VM)) } returns mapOf(OTHER_VM to "192.0.2.30")
+
+        service.delete(removed)
+
+        verify { routeLock.lock() }
+        verify { domainRepository.delete(removed) }
+        assertEquals(listOf(HttpsRoute("domain-7m3k9p2x", "other.example.com", "192.0.2.30:3000")), infraClient.currentRoutes())
+    }
+
+    @Test
+    fun `삭제 반영에 실패하면 예외를 그대로 던져 삭제를 되돌린다`() {
+        val removed = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080)
+        every { domainRepository.delete(removed) } returns Unit
+        every { domainRepository.flush() } returns Unit
+        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns emptyList()
+        every { vmService.internalIpsOf(any()) } returns emptyMap()
+        infraClient.failWith(BusinessException(ErrorCode.GATEWAY_SYNC_FAILED))
+
+        val error = assertThrows<BusinessException> { service.delete(removed) }
+
+        assertEquals(ErrorCode.GATEWAY_SYNC_FAILED, error.errorCode)
+    }
+
     private fun activeVm(): Vm = vm().also { it.markActive(VM_IP) }
 
     private fun vm(): Vm =
@@ -181,5 +301,7 @@ class DomainServiceTest {
     private companion object {
         const val VM_IP = "192.0.2.23"
         const val OTHER_VM = "vm-a2b3c4d5e6f7"
+        const val DOMAIN_ID = "domain-4k8m2q9t"
+        const val VM_ID = "vm-k3m9x2p7q4ta"
     }
 }

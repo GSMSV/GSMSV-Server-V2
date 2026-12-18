@@ -33,6 +33,7 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
     implementation("io.github.oshai:kotlin-logging-jvm:8.0.4")
+    implementation("org.sejda.imageio:webp-imageio:0.1.6")
     developmentOnly("org.springframework.boot:spring-boot-docker-compose")
     runtimeOnly("org.postgresql:postgresql")
     // 공유 DB 서버(MySQL)에 database·계정을 만들 때만 쓴다. 앱 자체 DB는 PostgreSQL이다
@@ -66,6 +67,13 @@ allOpen {
 
 ktlint {
     version.set("1.8.0")
+}
+
+// Kotlin 플러그인이 kotlin-* 의존성을 자기 버전으로 올리는데, ktlint 1.8.0은 Kotlin 2.2.21로 빌드돼서 2.5부터 깨진다
+configurations.named("ktlint") {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin") useVersion("2.2.21")
+    }
 }
 
 tasks.withType<Test> {

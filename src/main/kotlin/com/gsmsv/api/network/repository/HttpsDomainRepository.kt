@@ -9,6 +9,8 @@ interface HttpsDomainRepository : JpaRepository<HttpsDomain, String> {
 
     fun countByVmId(vmId: String): Long
 
+    fun deleteAllByVmId(vmId: String)
+
     fun existsBySubdomain(subdomain: String): Boolean
 
     /** 라우트 목록 전체를 만들 때만 쓴다. 순서를 고정해 같은 상태면 같은 목록을 보낸다 */

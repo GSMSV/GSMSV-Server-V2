@@ -16,6 +16,8 @@ FROM eclipse-temurin:21-jre
 RUN useradd --system --uid 10001 --no-create-home gsmsv
 WORKDIR /app
 COPY --from=build --chown=gsmsv:gsmsv /workspace/app.jar app.jar
+# 파일 저장 volume의 마운트 지점. 빈 named volume은 처음 붙을 때 이 디렉터리의 소유자를 물려받아 gsmsv가 쓸 수 있다
+RUN mkdir /app/data && chown gsmsv:gsmsv /app/data
 USER gsmsv
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

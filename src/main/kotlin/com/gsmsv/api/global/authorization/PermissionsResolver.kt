@@ -21,16 +21,16 @@ class PermissionsResolver(
     /**
      * 팀에 대해 [actions]를 할 수 있는지. 승인되지 않은 팀이면 [Action.requiresApprovedTeam] 동작은 false다.
      *
-     * 대상 사용자가 있어야 판단할 수 있는 동작([Grant.LEADER_OR_SELF_DEVOPS])은 본인 허용을 빼고 판단한다.
-     * 팀원 목록처럼 대상마다 다른 값이 필요하면 그 응답에서 따로 판단한다.
+     * 본인에게만 허용되는 동작은 요청자 자신을 대상으로 판단한다. 팀원 목록처럼 대상마다 다른 값이 필요하면 그 응답에서 따로 판단한다.
      */
     fun resolve(
         actor: Actor,
         team: TeamResource,
         actions: Collection<Action>,
     ): Map<String, Boolean> {
+        val targetUserId = (actor as? UserActor)?.userId
         val decisions =
-            policy.decideAll(actor, Owner.Team(team.id), actions).mapValues { (action, decision) ->
+            policy.decideAll(actor, Owner.Team(team.id), actions, targetUserId).mapValues { (action, decision) ->
                 if (decision.isAllowed && action.requiresApprovedTeam && !team.approved) Decision.TeamNotApproved else decision
             }
         return toPermissions(decisions)

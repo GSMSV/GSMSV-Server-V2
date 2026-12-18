@@ -33,12 +33,17 @@ class RateLimitFilter(
     private val enabled = properties.enabled
     private val rules =
         properties.rules.map { rule ->
-            CompiledRule(rule, rule.paths.map { PathPatternParser.defaultInstance.parse(it) })
+            CompiledRule(
+                rule,
+                rule.paths.map { PathPatternParser.defaultInstance.parse(it) },
+                rule.methods.map { it.uppercase() }.toSet(),
+            )
         }
 
     private class CompiledRule(
         val rule: RateLimitProperties.Rule,
         val patterns: List<PathPattern>,
+        val methods: Set<String>,
     )
 
     override fun doFilterInternal(
@@ -50,6 +55,7 @@ class RateLimitFilter(
             val path = PathContainer.parsePath(request.requestURI)
             for (compiled in rules) {
                 if (compiled.patterns.none { it.matches(path) }) continue
+                if (compiled.methods.isNotEmpty() && request.method.uppercase() !in compiled.methods) continue
                 val subject = subjectOf(compiled.rule.key, request) ?: continue
                 val retryAfter = limiter.tryAcquire("${compiled.rule.name}:$subject", compiled.rule.limit, compiled.rule.window)
                 if (retryAfter != null) {

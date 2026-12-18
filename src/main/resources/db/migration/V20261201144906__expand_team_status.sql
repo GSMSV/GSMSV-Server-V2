@@ -1,0 +1,2 @@
+﻿ALTER TABLE teams
+    ALTER COLUMN status TYPE VARCHAR(24);
