@@ -334,12 +334,13 @@ class AppCommandServiceTest {
     @Test
     fun `개인 두 개와 팀 네 개 한도에서 추가 생성을 막는다`() {
         every { repository.countByOwnerTypeAndOwnerId(AppOwnerType.USER, USER_ID) } returns 2
-        assertEquals(ErrorCode.APP_QUOTA_EXCEEDED, assertThrows<BusinessException> { service.createPersonalApp(user, "앱") }.errorCode)
+        val personalError = assertThrows<BusinessException> { service.createPersonalApp(user, "앱") }
+        assertEquals(ErrorCode.QUOTA_EXCEEDED, personalError.errorCode)
+        assertEquals(mapOf("limit" to 2L, "used" to 2L), personalError.details)
         every { repository.countByOwnerTypeAndOwnerId(AppOwnerType.TEAM, TEAM_ID) } returns 4
-        assertEquals(
-            ErrorCode.APP_QUOTA_EXCEEDED,
-            assertThrows<BusinessException> { service.createTeamApp(user, Team(TEAM_ID, "팀", TeamStatus.APPROVED), "앱") }.errorCode,
-        )
+        val teamError = assertThrows<BusinessException> { service.createTeamApp(user, Team(TEAM_ID, "팀", TeamStatus.APPROVED), "앱") }
+        assertEquals(ErrorCode.QUOTA_EXCEEDED, teamError.errorCode)
+        assertEquals(mapOf("limit" to 4L, "used" to 4L), teamError.details)
         verify(exactly = 0) { repository.save(any()) }
     }
 
