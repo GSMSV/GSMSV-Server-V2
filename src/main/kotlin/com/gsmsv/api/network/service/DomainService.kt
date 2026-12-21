@@ -89,7 +89,7 @@ class DomainService(
      *
      * 바뀐 게 없으면 반영하지 않고 지금 값을 돌려준다. 반영에 실패하면 트랜잭션이 되돌아가 수정 전 값이 남는다.
      *
-     * @throws BusinessException 예약어는 400 `VALIDATION_FAILED`, 다른 도메인이 쓰는 서브도메인이면 409 `ALREADY_EXISTS`,
+     * @throws BusinessException 바꿀 칸이 하나도 없거나 예약어면 400 `VALIDATION_FAILED`, 다른 도메인이 쓰는 서브도메인이면 409 `ALREADY_EXISTS`,
      *   반영 실패는 502·503
      */
     @Transactional
@@ -98,6 +98,7 @@ class DomainService(
         subdomain: String?,
         internalPort: Int?,
     ): UpdateDomainResponse {
+        if (subdomain == null && internalPort == null) throw invalidField(null, "적어도 한 칸은 보내야 합니다.")
         subdomain?.let(::requireNotReserved)
         routeLock.lock()
         // 자기 자신의 서브도메인을 그대로 보낸 경우는 겹침이 아니다
@@ -183,12 +184,15 @@ class DomainService(
 
     private fun requireNotReserved(subdomain: String) {
         if (subdomain in properties.reservedSubdomains) {
-            throw BusinessException(
-                ErrorCode.VALIDATION_FAILED,
-                details = mapOf("fields" to listOf(FieldErrorDetail("subdomain", "예약어는 서브도메인으로 쓸 수 없습니다."))),
-            )
+            throw invalidField("subdomain", "예약어는 서브도메인으로 쓸 수 없습니다.")
         }
     }
+
+    private fun invalidField(
+        field: String?,
+        reason: String,
+    ): BusinessException =
+        BusinessException(ErrorCode.VALIDATION_FAILED, details = mapOf("fields" to listOf(FieldErrorDetail(field, reason))))
 
     private fun toResponse(domain: HttpsDomain) =
         DomainResponse(

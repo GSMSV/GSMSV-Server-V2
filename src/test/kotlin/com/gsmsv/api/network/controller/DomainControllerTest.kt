@@ -25,6 +25,8 @@ import com.ninjasquad.springmockk.MockkBean
 import io.mockk.every
 import io.mockk.verify
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
@@ -214,6 +216,26 @@ class DomainControllerTest(
                 jsonPath("$.code") { value("VALIDATION_FAILED") }
             }
         verify(exactly = 0) { domainService.update(any(), any(), any()) }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["{}", """{"subdomain":null,"internal_port":null}"""])
+    fun `빈 본문과 모든 칸이 null인 본문은 둘 다 바꿀 칸 없음으로 넘겨 400을 돌려준다`(body: String) {
+        val domain = HttpsDomain(DOMAIN_ID, vm.id, "my-app", 8080)
+        every {
+            subResourceLoader.load(UserActor(ME), GRN, DOMAIN_ID, Action.DOMAIN, vmReader, domainReader)
+        } returns LoadedSubResource(vm, domain)
+        every { domainService.update(domain, null, null) } throws BusinessException(ErrorCode.VALIDATION_FAILED)
+
+        mockMvc
+            .patch("/api/v2/vms/$GRN/domains/$DOMAIN_ID") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = body
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("VALIDATION_FAILED") }
+            }
     }
 
     @Test
