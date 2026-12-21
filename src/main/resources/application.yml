@@ -162,6 +162,8 @@ gsmsv:
       custom-port-max: ${PORT_FORWARD_CUSTOM_PORT_MAX:49999}
       # VM 1대의 커스텀 포트 개수 한도 (Contracts-V2 openapi/network.yaml 5.7)
       custom-limit: 30
+      # 기본·커스텀 외부 포트 배정에서 뺄 번호 (쉼표로 구분). 게이트웨이에 따로 만든 규칙이 쓰는 번호를 운영 환경 변수로 넣는다
+      excluded-ports: ${PORT_FORWARD_EXCLUDED_PORTS:}
       defaults:
         # (미정) 기본 포트(SSH·HTTP·SVC)의 외부 포트 규칙(Contracts-V2 23번 4.12)이 정해질 때까지 이 범위에서 빈 번호를 고른다. 기본값은 개발용 임시 값이다
         external-port-min: ${PORT_FORWARD_DEFAULT_PORT_MIN:20000}

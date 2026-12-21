@@ -4,12 +4,14 @@ import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.network.config.DefaultPortForwardProperties
+import com.gsmsv.api.network.config.PortForwardProperties
 import com.gsmsv.api.network.domain.PortForwardKind
 import com.gsmsv.api.network.repository.PortForwardRepository
 import com.gsmsv.api.vm.domain.Vm
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.time.Instant
@@ -19,7 +21,9 @@ import kotlin.test.assertTrue
 class RangeDefaultPortPolicyTest {
     private val repository = mockk<PortForwardRepository>()
     private val properties = DefaultPortForwardProperties(externalPortMin = 20000, externalPortMax = 20009)
-    private val policy = RangeDefaultPortPolicy(repository, properties)
+    private val portForwardProperties =
+        PortForwardProperties(publicHost = "vm.example.com", customPortMin = 40000, customPortMax = 40009)
+    private val policy = RangeDefaultPortPolicy(repository, properties, portForwardProperties)
 
     @Test
     fun `종류마다 범위 안의 서로 다른 빈 외부 포트와 설정의 내부 포트를 준다`() {
@@ -51,6 +55,31 @@ class RangeDefaultPortPolicyTest {
         val e = assertThrows<BusinessException> { policy.allocate(vm(), listOf(PortForwardKind.SSH)) }
 
         assertEquals(ErrorCode.CONFLICT, e.errorCode)
+    }
+
+    @Test
+    fun `제외 포트는 후보에서 빼고 고르지 않는다`() {
+        // 범위에서 20003만 남기고 모두 제외한다
+        val excluded = (20000..20009).toSet() - 20003
+        val policy = RangeDefaultPortPolicy(repository, properties, portForwardProperties.copy(excludedPorts = excluded))
+        val candidates = slot<Collection<Int>>()
+        every { repository.findUsedExternalPorts(capture(candidates)) } returns emptyList()
+
+        val defaults = policy.allocate(vm(), listOf(PortForwardKind.SSH))
+
+        assertEquals(20003, defaults.single().externalPort)
+        assertEquals(listOf(20003), candidates.captured.toList())
+    }
+
+    @Test
+    fun `범위가 모두 제외 포트면 DB를 보지 않고 409 CONFLICT다`() {
+        val policy =
+            RangeDefaultPortPolicy(repository, properties, portForwardProperties.copy(excludedPorts = (20000..20009).toSet()))
+
+        val e = assertThrows<BusinessException> { policy.allocate(vm(), listOf(PortForwardKind.SSH)) }
+
+        assertEquals(ErrorCode.CONFLICT, e.errorCode)
+        verify(exactly = 0) { repository.findUsedExternalPorts(any()) }
     }
 
     @Test

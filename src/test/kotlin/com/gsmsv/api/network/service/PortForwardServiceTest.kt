@@ -37,6 +37,9 @@ class PortForwardServiceTest {
     private val defaultPortPolicy = mockk<DefaultPortPolicy>()
     private val service = PortForwardService(repository, lock, infraClient, properties, defaultPortPolicy)
 
+    private fun serviceWith(excludedPorts: Set<Int>) =
+        PortForwardService(repository, lock, infraClient, properties.copy(excludedPorts = excludedPorts), defaultPortPolicy)
+
     // 삭제·복원 테스트에서 DB 대신 쓰는 VM의 포트 행
     private val rows = mutableListOf<PortForward>()
 
@@ -108,6 +111,37 @@ class PortForwardServiceTest {
         val response = service.create(vm, 8080, PortForwardProtocol.TCP, null, null)
 
         assertEquals(40007, response.externalPort)
+    }
+
+    @Test
+    fun `제외 포트는 후보에서 빼고 고르지 않는다`() {
+        val vm = activeVm()
+        // 범위에서 40005만 남기고 모두 제외한다
+        val service = serviceWith(excludedPorts = (40000..40009).toSet() - 40005)
+        val saved = slot<PortForward>()
+        val candidates = slot<Collection<Int>>()
+        every { repository.countByVmIdAndKind(vm.id, PortForwardKind.CUSTOM) } returns 0
+        every { repository.findUsedExternalPorts(capture(candidates)) } returns emptyList()
+        every { repository.saveAndFlush(capture(saved)) } answers { saved.captured }
+        every { repository.findAllByVmIdOrderByCreatedAtAscIdAsc(vm.id) } answers { listOf(saved.captured) }
+
+        val response = service.create(vm, 8080, PortForwardProtocol.TCP, null, null)
+
+        assertEquals(40005, response.externalPort)
+        assertEquals(listOf(40005), candidates.captured.toList())
+    }
+
+    @Test
+    fun `범위가 모두 제외 포트면 DB를 보지 않고 503 NO_FREE_PORT다`() {
+        val vm = activeVm()
+        val service = serviceWith(excludedPorts = (40000..40009).toSet())
+        every { repository.countByVmIdAndKind(vm.id, PortForwardKind.CUSTOM) } returns 0
+
+        val error = assertThrows<BusinessException> { service.create(vm, 8080, PortForwardProtocol.TCP, null, null) }
+
+        assertEquals(ErrorCode.NO_FREE_PORT, error.errorCode)
+        verify(exactly = 0) { repository.findUsedExternalPorts(any()) }
+        verify(exactly = 0) { repository.saveAndFlush(any()) }
     }
 
     @Test

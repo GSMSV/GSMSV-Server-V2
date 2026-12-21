@@ -196,7 +196,11 @@ class PortForwardService(
     // 커스텀 범위에서 무작위 후보를 한 번에 뽑고, 쓰는 번호를 한 번만 조회해 빼고 고른다
     private fun pickFreeExternalPort(): Int {
         val range = properties.customPortRange
-        val candidates = List(MAX_PICK_ATTEMPTS) { Random.nextInt(range.first, range.last + 1) }.distinct()
+        val candidates =
+            List(MAX_PICK_ATTEMPTS) { Random.nextInt(range.first, range.last + 1) }
+                .distinct()
+                .filterNot { it in properties.excludedPorts }
+        if (candidates.isEmpty()) throw BusinessException(ErrorCode.NO_FREE_PORT)
         val used = repository.findUsedExternalPorts(candidates).toSet()
         return candidates.firstOrNull { it !in used } ?: throw BusinessException(ErrorCode.NO_FREE_PORT)
     }
