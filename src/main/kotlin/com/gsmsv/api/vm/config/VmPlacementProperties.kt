@@ -29,7 +29,7 @@ data class VmPlacementProperties(
     /** Proxmox VM 번호 후보의 처음과 끝(둘 다 포함). Proxmox는 100 이상만 받는다 */
     @field:Min(100) @field:Max(999_999_999) val vmidFirst: Int = 10_000,
     @field:Min(100) @field:Max(999_999_999) val vmidLast: Int = 99_999,
-    /** 노드 할당 상한 (Contracts-V2 `policies/quota.md` 1장). CPU는 물리 스레드의 배수, SSD는 풀 용량의 비율이다 */
+    /** 노드 할당 상한 (Contracts-V2 `policies/quota.md` 1장). CPU는 물리 코어 수의 배수(논리 스레드 수가 아니다), SSD는 풀 용량의 비율이다 */
     @field:Positive val cpuOvercommit: Double = 2.0,
     @field:Positive @field:Max(1) val ssdUsableRatio: Double = 0.8,
     /** 노드마다 VM에 주지 않고 남겨 둘 RAM(MiB). 운영 인프라 몫이 정해지기 전까지는 0이다 (quota.md 2장 미정) */

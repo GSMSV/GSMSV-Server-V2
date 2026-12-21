@@ -58,13 +58,28 @@ class VmPlacementServiceTest {
     }
 
     @Test
-    fun `할당 상한으로 여유를 센다 - CPU는 스레드의 2배, SSD는 80퍼센트`() {
-        // 스레드 1개 x 2 = vCPU 2개, SSD 25 x 0.8 = 20 GiB까지 들어간다
-        every { nodeClient.listNodes(true) } returns listOf(node("node-a", threads = 1, ssdGb = 25))
+    fun `할당 상한으로 여유를 센다 - CPU는 물리 코어의 2배, SSD는 80퍼센트`() {
+        // 코어 1개 x 2 = vCPU 2개, SSD 25 x 0.8 = 20 GiB까지 들어간다
+        every { nodeClient.listNodes(true) } returns listOf(node("node-a", cores = 1, ssdGb = 25))
         assertEquals("node-a", service.place(spec).node)
 
-        every { nodeClient.listNodes(true) } returns listOf(node("node-a", threads = 1, ssdGb = 24))
+        every { nodeClient.listNodes(true) } returns listOf(node("node-a", cores = 1, ssdGb = 24))
         assertEquals(ErrorCode.NO_NODE_CAPACITY, assertThrows<BusinessException> { service.place(spec) }.errorCode)
+    }
+
+    @Test
+    fun `하이퍼스레딩으로 스레드가 코어보다 많아도 코어의 2배를 넘겨 주지 않는다`() {
+        // 코어 1개·스레드 2개. 스레드 기준이면 vCPU 4개까지 들어가지만 상한은 2개다
+        every { nodeClient.listNodes(true) } returns listOf(node("node-a", cores = 1))
+
+        assertEquals(
+            ErrorCode.NO_NODE_CAPACITY,
+            assertThrows<BusinessException> { service.place(spec.copy(vcpu = 3)) }.errorCode,
+        )
+        assertEquals(
+            ErrorCode.NO_NODE_CAPACITY,
+            assertThrows<BusinessException> { service.requireCapacity("node-a", VmSpecRequest(3, 0, 0)) }.errorCode,
+        )
     }
 
     @Test
@@ -155,7 +170,7 @@ class VmPlacementServiceTest {
 
     private fun node(
         name: String,
-        threads: Int = 16,
+        cores: Int = 16,
         memoryMb: Long = 65_536,
         usedMemoryMb: Long = 0,
         ssdGb: Long = 1_000,
@@ -164,7 +179,7 @@ class VmPlacementServiceTest {
         node = name,
         online = true,
         observedAt = Instant.parse("2026-11-30T00:00:00Z"),
-        total = InfraNodeTotal(cpuCores = threads, cpuThreads = threads, memoryMb = memoryMb, ssdGb = ssdGb),
+        total = InfraNodeTotal(cpuCores = cores, cpuThreads = cores * 2, memoryMb = memoryMb, ssdGb = ssdGb),
         configured = InfraNodeConfigured(vcpu = 0, memoryMb = usedMemoryMb, ssdGb = 0),
         cloneQueueLength = cloneQueue,
     )
