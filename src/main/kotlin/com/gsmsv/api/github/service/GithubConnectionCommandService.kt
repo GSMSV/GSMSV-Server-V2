@@ -52,6 +52,9 @@ class GithubConnectionCommandService(
         connection: GithubConnection,
         redirect: String?,
     ): GithubConnectionStartResponse {
+        if (connection.status == GithubConnectionStatus.CONNECTED || connection.status == GithubConnectionStatus.CONNECTING) {
+            throw BusinessException(ErrorCode.CONFLICT)
+        }
         connection.beginReconnect()
         return issueStartResponse(connection, redirect)
     }
