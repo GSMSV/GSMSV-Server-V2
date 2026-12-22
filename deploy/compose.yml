@@ -9,7 +9,8 @@ x-logging: &logging
 
 services:
   app:
-    image: ghcr.io/gsmsv/gsmsv-server-v2:${IMAGE_TAG:?IMAGE_TAG가 필요하다}
+    # 배포 스크립트가 태그나 digest까지 붙인 전체 이름을 넘긴다
+    image: ${APP_IMAGE:?APP_IMAGE가 필요하다}
     restart: unless-stopped
     logging: *logging
     environment:

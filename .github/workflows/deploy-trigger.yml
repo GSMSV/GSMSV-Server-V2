@@ -1,0 +1,27 @@
+name: 배포 호출
+
+# 서버를 pull 방식(deploy/README.md)으로 옮길 때까지만 쓴다. 두 서버를 모두 옮기면 deploy.yml과 함께 지운다
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    # main → 운영 서버, develop → 개발 서버
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  # CI가 이미지까지 올린 뒤 같은 커밋 SHA로 배포를 호출한다. CI가 돈 브랜치로 대상 서버를 고른다
+  # (on.workflow_run.branches가 main·develop만 받으므로 main이 아니면 develop이다)
+  deploy:
+    name: 서버 배포
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      tag: ${{ github.event.workflow_run.head_sha }}
+      target: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'development' }}
+    secrets: inherit

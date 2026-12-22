@@ -7,7 +7,6 @@ NEW_TAG="${1:?이미지 태그가 필요하다}"
 ENV_FILE="${ENV_FILE:?ENV_FILE이 필요하다}"
 STATE_FILE="${STATE_FILE:?STATE_FILE이 필요하다}"
 COMPOSE_FILE="$(cd "$(dirname "$0")" && pwd)/compose.yml"
-# compose.yml의 app 이미지 이름과 같아야 한다
 IMAGE_REPO="ghcr.io/gsmsv/gsmsv-server-v2"
 
 compose() {
@@ -40,7 +39,7 @@ cleanup_images() {
 PREV_TAG="$(cat "$STATE_FILE" 2>/dev/null || true)"
 echo "이전 태그: ${PREV_TAG:-없음} → 새 태그: ${NEW_TAG}"
 
-export IMAGE_TAG="$NEW_TAG"
+export APP_IMAGE="${IMAGE_REPO}:${NEW_TAG}"
 compose pull app
 compose up -d
 
@@ -57,7 +56,7 @@ compose logs --tail 50 app || true
 
 if [ -n "$PREV_TAG" ]; then
   echo "이전 태그로 되돌린다: ${PREV_TAG}"
-  export IMAGE_TAG="$PREV_TAG"
+  export APP_IMAGE="${IMAGE_REPO}:${PREV_TAG}"
   # 새 이미지가 기동에 실패해도 Flyway 마이그레이션은 이미 적용됐을 수 있다. 버전이 타임스탬프라(out-of-order)
   # 이전 이미지의 최신 버전보다 앞선 새 마이그레이션은 future가 아니라 missing으로 잡혀 검증에 실패한다 (#281)
   export SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS='*:missing,*:future'
