@@ -45,7 +45,7 @@ jobs:
       TAG: ${{ inputs.tag || github.sha }}
       DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
           persist-credentials: false
