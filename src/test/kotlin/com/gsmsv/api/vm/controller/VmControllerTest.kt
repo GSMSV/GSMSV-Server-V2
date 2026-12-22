@@ -8,6 +8,8 @@ import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.OwnerResponse
+import com.gsmsv.api.network.dto.FirewallRuleResponse
+import com.gsmsv.api.network.dto.PortForwardResponse
 import com.gsmsv.api.operation.dto.OperationAcceptedResponse
 import com.gsmsv.api.operation.dto.OperationRefResponse
 import com.gsmsv.api.support.ApiWebMvcTest
@@ -20,9 +22,11 @@ import com.gsmsv.api.vm.dto.ExtendVmResponse
 import com.gsmsv.api.vm.dto.ResizeVmRequest
 import com.gsmsv.api.vm.dto.UpdateVmRequest
 import com.gsmsv.api.vm.dto.UpdateVmResponse
+import com.gsmsv.api.vm.dto.VmDetailResponse
 import com.gsmsv.api.vm.dto.VmMetricPointResponse
 import com.gsmsv.api.vm.dto.VmMetricsResponse
 import com.gsmsv.api.vm.dto.VmSpecResponse
+import com.gsmsv.api.vm.dto.VmSshResponse
 import com.gsmsv.api.vm.dto.VmSummaryResponse
 import com.gsmsv.api.vm.service.VmDeletionService
 import com.gsmsv.api.vm.service.VmManageService
@@ -135,6 +139,58 @@ class VmControllerTest(
         mockMvc.get("/api/v2/vms/$GRN") { bearer(tokens.user(ME)) }.andExpect { status { isNotFound() } }
 
         verify(exactly = 1) { queries.get(UserActor(ME), vm) }
+    }
+
+    @Test
+    fun `상세는 ssh와 하위 자원을 명세의 snake_case 칸으로 내보낸다`() {
+        val vm = vm()
+        every { loader.load(UserActor(ME), GRN, Action.VIEW, vmReader) } returns vm
+        every { queries.get(UserActor(ME), vm) } returns
+            detail(
+                ssh = VmSshResponse("ubuntu", "vm.example.com", 20022, "ssh ubuntu@vm.example.com -p 20022"),
+                portForwards = listOf(PortForwardResponse("port-5q8w3n7z", "ssh", 20022, 22, "tcp", null, null)),
+                firewallRules = listOf(FirewallRuleResponse("fwrule-7s2y5q9b", "accept", "in", "tcp", null, null)),
+            )
+
+        mockMvc.get("/api/v2/vms/$GRN") { bearer(tokens.user(ME)) }.andExpect {
+            status { isOk() }
+            jsonPath("$.ssh.length()") { value(4) }
+            jsonPath("$.ssh.user") { value("ubuntu") }
+            jsonPath("$.ssh.host") { value("vm.example.com") }
+            jsonPath("$.ssh.port") { value(20022) }
+            jsonPath("$.ssh.command") { value("ssh ubuntu@vm.example.com -p 20022") }
+            jsonPath("$.port_forwards[0].length()") { value(7) }
+            jsonPath("$.port_forwards[0].id") { value("port-5q8w3n7z") }
+            jsonPath("$.port_forwards[0].kind") { value("ssh") }
+            jsonPath("$.port_forwards[0].external_port") { value(20022) }
+            jsonPath("$.port_forwards[0].internal_port") { value(22) }
+            jsonPath("$.port_forwards[0].protocol") { value("tcp") }
+            jsonPath("$.port_forwards[0].allowed_source") { value(null) }
+            jsonPath("$.port_forwards[0].description") { value(null) }
+            jsonPath("$.firewall_rules[0].length()") { value(6) }
+            jsonPath("$.firewall_rules[0].id") { value("fwrule-7s2y5q9b") }
+            jsonPath("$.firewall_rules[0].action") { value("accept") }
+            jsonPath("$.firewall_rules[0].direction") { value("in") }
+            jsonPath("$.firewall_rules[0].protocol") { value("tcp") }
+            jsonPath("$.firewall_rules[0].dport") { value(null) }
+            jsonPath("$.firewall_rules[0].source") { value(null) }
+            jsonPath("$.auto_snapshot") { value(false) }
+            jsonPath("$.snapshots.length()") { value(0) }
+        }
+    }
+
+    @Test
+    fun `상세는 SSH 포트포워딩이 없으면 ssh 칸을 빼지 않고 null로 내보낸다`() {
+        val vm = vm()
+        every { loader.load(UserActor(ME), GRN, Action.VIEW, vmReader) } returns vm
+        every { queries.get(UserActor(ME), vm) } returns detail()
+
+        mockMvc.get("/api/v2/vms/$GRN") { bearer(tokens.user(ME)) }.andExpect {
+            status { isOk() }
+            jsonPath("$.ssh") { value(null) }
+            jsonPath("$.port_forwards.length()") { value(0) }
+            jsonPath("$.firewall_rules.length()") { value(0) }
+        }
     }
 
     @Test
@@ -379,6 +435,37 @@ class VmControllerTest(
             expiresAt = Instant.parse("2027-01-01T00:00:00Z"),
             permissions = mapOf("delete" to true, "power" to true, "extend" to true),
         )
+
+    private fun detail(
+        ssh: VmSshResponse? = null,
+        portForwards: List<PortForwardResponse> = emptyList(),
+        firewallRules: List<FirewallRuleResponse> = emptyList(),
+    ) = VmDetailResponse(
+        grn = GRN,
+        id = "vm-k3m9x2p7q4ta",
+        name = "테스트 VM",
+        owner = OwnerResponse.of(Owner.User(ME), "홍길동"),
+        status = "active",
+        powerState = "unknown",
+        image = "ubuntu-24.04",
+        spec = VmSpecResponse(vcpu = 2, ramGb = 4, ssdGb = 20),
+        usage = null,
+        internalIp = null,
+        purpose = null,
+        initialized = true,
+        restartRequired = false,
+        ssh = ssh,
+        autoSnapshot = false,
+        snapshots = emptyList(),
+        portForwards = portForwards,
+        domains = emptyList(),
+        firewallRules = firewallRules,
+        createdBy = "홍길동",
+        createdAt = Instant.parse("2026-11-01T00:00:00Z"),
+        updatedAt = Instant.parse("2026-11-01T00:00:00Z"),
+        expiresAt = Instant.parse("2027-01-01T00:00:00Z"),
+        permissions = mapOf("view" to true),
+    )
 
     companion object {
         private const val ME = "user-a1b2c3d4e5f6"

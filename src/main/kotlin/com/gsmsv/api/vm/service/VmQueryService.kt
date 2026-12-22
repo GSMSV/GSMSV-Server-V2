@@ -11,13 +11,18 @@ import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.global.response.OwnerResponse
 import com.gsmsv.api.infra.vm.VmInfraClient
+import com.gsmsv.api.network.domain.PortForwardKind
+import com.gsmsv.api.network.dto.PortForwardListResponse
 import com.gsmsv.api.network.service.DomainService
+import com.gsmsv.api.network.service.FirewallRuleService
+import com.gsmsv.api.network.service.PortForwardService
 import com.gsmsv.api.team.service.TeamService
 import com.gsmsv.api.user.service.UserService
 import com.gsmsv.api.vm.domain.Vm
 import com.gsmsv.api.vm.domain.VmStatus
 import com.gsmsv.api.vm.dto.VmDetailResponse
 import com.gsmsv.api.vm.dto.VmSpecResponse
+import com.gsmsv.api.vm.dto.VmSshResponse
 import com.gsmsv.api.vm.dto.VmSummaryResponse
 import com.gsmsv.api.vm.dto.VmUsageResponse
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -41,6 +46,8 @@ class VmQueryService(
     private val userService: UserService,
     private val teamService: TeamService,
     private val domainService: DomainService,
+    private val portForwardService: PortForwardService,
+    private val firewallRuleService: FirewallRuleService,
     private val vmInfraClient: VmInfraClient,
 ) {
     /** [owner]가 null이면 볼 수 있는 VM 전부, 볼 수 없는 소유자면 404다 */
@@ -76,6 +83,7 @@ class VmQueryService(
                 is Owner.Team -> teamService.findById(owner.id)?.name.orEmpty()
             }
         val live = liveStatusReader.read(vm)
+        val portForwards = portForwardService.list(vm)
         return VmDetailResponse(
             grn = GrnParser.format(owner.id, vm.id),
             id = vm.id,
@@ -90,20 +98,30 @@ class VmQueryService(
             purpose = vm.purpose,
             initialized = vm.initialized,
             restartRequired = restartRequiredOf(vm),
-            // SSH 포트포워딩 기능이 아직 없어 저장된 `kind: ssh` 규칙도 없다
-            ssh = null,
+            ssh = sshOf(vm, portForwards),
             // 자동 스냅샷 설정은 스냅샷 기능과 함께 저장한다. 그전까지는 꺼진 것으로 본다
             autoSnapshot = false,
             snapshots = emptyList(),
-            portForwards = emptyList(),
+            portForwards = portForwards.items,
             domains = domainService.list(vm).items,
-            firewallRules = emptyList(),
+            firewallRules = firewallRuleService.list(vm, ALL_FIREWALL_RULES).items,
             createdBy = users[vm.createdBy]?.name.orEmpty(),
             createdAt = vm.createdAt,
             updatedAt = vm.updatedAt,
             expiresAt = vm.expiresAt,
             permissions = permissionsResolver.resolve(actor, vm, DETAIL_ACTIONS),
         )
+    }
+
+    /** 저장된 SSH 포트포워딩(VM당 하나)의 외부 포트로 만든다. 사용자가 그 규칙을 지웠으면 null이다 */
+    private fun sshOf(
+        vm: Vm,
+        portForwards: PortForwardListResponse,
+    ): VmSshResponse? {
+        val port = portForwards.items.firstOrNull { it.kind == PortForwardKind.SSH.wire }?.externalPort ?: return null
+        val user = vm.initialUsername
+        val host = portForwards.publicHost
+        return VmSshResponse(user = user, host = host, port = port, command = "ssh $user@$host -p $port")
     }
 
     /** 가상화 서버에 VM이 있는 상태에서만 묻는다. 못 받으면 false로 둔다 */
@@ -161,6 +179,9 @@ class VmQueryService(
         }
 
     private companion object {
+        /** 상세는 규칙을 나누지 않고 전부 준다. VM당 한도(20개)보다 큰 최대 페이지로 한 번에 읽는다 */
+        val ALL_FIREWALL_RULES = CursorPageRequest(limit = CursorPageRequest.MAX_LIMIT)
+
         /** 목록 화면 버튼에 필요한 동작만 (Contracts-V2 `VmListPermissions`) */
         val LIST_ACTIONS = listOf(Action.DELETE, Action.POWER, Action.EXTEND)
 
