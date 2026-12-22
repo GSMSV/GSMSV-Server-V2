@@ -40,17 +40,22 @@ class ProfileImageStorageTest {
     }
 
     @Test
-    fun `WebP를 실제로 디코딩해서 저장한다`() {
+    fun `WebP는 디코딩하지 않고 거절한다`() {
+        val directory = Files.createTempDirectory("profile-image-test")
+        val storage = LocalProfileImageStorage(ProfileImageProperties(storageDir = directory))
+        // RIFF....WEBP 시그니처만 맞춘 파일. 디코더에 넘어가기 전에 거절돼야 한다
+        val webpBytes = "RIFF".toByteArray() + ByteArray(4) + "WEBPVP8L".toByteArray() + ByteArray(32)
+
+        assertFailsWith<IllegalArgumentException> { storage.save(webpBytes) }
+        assertTrue(Files.list(directory).use { it.count() } == 0L)
+    }
+
+    @Test
+    fun `JPEG는 정규화해서 저장한다`() {
         val directory = Files.createTempDirectory("profile-image-test")
         val storage = LocalProfileImageStorage(ProfileImageProperties(storageDir = directory))
 
-        val source = BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)
-        val webpBytes =
-            java.io.ByteArrayOutputStream().use { output ->
-                check(ImageIO.write(source, "webp", output))
-                output.toByteArray()
-            }
-        val fileName = storage.save(webpBytes)
+        val fileName = storage.save(imageBytes(2, 2, "jpeg"))
 
         assertTrue(ImageIO.read(directory.resolve(fileName).toFile()).width == 256)
     }
@@ -58,10 +63,11 @@ class ProfileImageStorageTest {
     private fun imageBytes(
         width: Int,
         height: Int,
+        format: String = "png",
     ): ByteArray {
         val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
         return java.io.ByteArrayOutputStream().use { output ->
-            ImageIO.write(image, "png", output)
+            check(ImageIO.write(image, format, output))
             output.toByteArray()
         }
     }

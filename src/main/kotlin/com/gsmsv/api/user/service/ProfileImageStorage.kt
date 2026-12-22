@@ -23,9 +23,9 @@ class LocalProfileImageStorage(
     private val properties: ProfileImageProperties,
 ) : ProfileImageStorage {
     override fun save(bytes: ByteArray): String {
-        validateFormat(bytes)
+        val format = detectFormat(bytes)
         Files.createDirectories(properties.storageDir)
-        val image = readImage(bytes)
+        val image = readImage(bytes, format)
         val side = properties.maxPixels
         val output = BufferedImage(side, side, BufferedImage.TYPE_INT_RGB)
         val graphics = output.createGraphics()
@@ -59,28 +59,33 @@ class LocalProfileImageStorage(
         return properties.storageDir.resolve(fileName).normalize()
     }
 
-    private fun validateFormat(bytes: ByteArray) {
+    // 네이티브 디코더(libwebp 등)를 거치지 않도록 JDK 내장 리더가 있는 JPEG·PNG만 받는다 (GHSA-v4cj-8mwj-5whg)
+    private fun detectFormat(bytes: ByteArray): String {
         val jpeg = bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
         val png = bytes.size >= 8 && bytes.copyOfRange(0, 8).contentEquals(PNG_SIGNATURE)
-        val webp =
-            bytes.size >= 12 && bytes.copyOfRange(0, 4).contentEquals("RIFF".toByteArray()) &&
-                bytes.copyOfRange(8, 12).contentEquals("WEBP".toByteArray())
-        if (!jpeg && !png && !webp) throw IllegalArgumentException("unsupported image")
+        return when {
+            jpeg -> "jpeg"
+            png -> "png"
+            else -> throw IllegalArgumentException("unsupported image")
+        }
     }
 
-    private fun readImage(bytes: ByteArray): BufferedImage {
+    private fun readImage(
+        bytes: ByteArray,
+        format: String,
+    ): BufferedImage {
         ImageIO.createImageInputStream(ByteArrayInputStream(bytes)).use { input ->
+            // 시그니처로 고른 형식의 리더만 쓴다. 나중에 다른 ImageIO 플러그인이 classpath에 들어와도 그 리더로 넘어가지 않는다
             val reader =
-                input?.let { ImageIO.getImageReaders(it).asSequence().firstOrNull() }
+                input?.let { ImageIO.getImageReadersByFormatName(format).asSequence().firstOrNull() }
                     ?: throw IllegalArgumentException("unsupported image")
             try {
                 reader.setInput(input, true, true)
-                val width = reader.getWidth(0).toLong()
-                val height = reader.getHeight(0).toLong()
-                if (width * height > properties.maxSourcePixels) throw IllegalArgumentException("image too large")
                 return try {
-                    ImageIO.read(ByteArrayInputStream(bytes))
-                        ?: throw IllegalArgumentException("unsupported image")
+                    val width = reader.getWidth(0).toLong()
+                    val height = reader.getHeight(0).toLong()
+                    if (width * height > properties.maxSourcePixels) throw IllegalArgumentException("image too large")
+                    reader.read(0)
                 } catch (_: IOException) {
                     throw IllegalArgumentException("unsupported image")
                 }
