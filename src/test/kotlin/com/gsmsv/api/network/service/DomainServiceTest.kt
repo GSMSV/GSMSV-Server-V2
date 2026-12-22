@@ -10,13 +10,16 @@ import com.gsmsv.api.network.config.HttpsDomainProperties
 import com.gsmsv.api.network.domain.HttpsDomain
 import com.gsmsv.api.network.domain.SyncStatus
 import com.gsmsv.api.network.repository.HttpsDomainRepository
-import com.gsmsv.api.network.repository.HttpsRouteLock
+import com.gsmsv.api.network.repository.NetworkSyncLock
 import com.gsmsv.api.vm.domain.Vm
 import com.gsmsv.api.vm.service.VmService
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.dao.DataIntegrityViolationException
@@ -26,11 +29,18 @@ import kotlin.test.assertTrue
 
 class DomainServiceTest {
     private val domainRepository = mockk<HttpsDomainRepository>()
-    private val routeLock = mockk<HttpsRouteLock>(relaxed = true)
+    private val routeLock = mockk<NetworkSyncLock>()
     private val vmService = mockk<VmService>()
     private val infraClient = FakeNetworkInfraClient()
-    private val service =
-        DomainService(domainRepository, routeLock, vmService, infraClient, HttpsDomainProperties(baseDomain = "example.com"))
+    private val properties = HttpsDomainProperties(baseDomain = "example.com")
+    private val service = DomainService(DomainStore(domainRepository, vmService, properties), routeLock, infraClient, properties)
+
+    @BeforeEach
+    fun setUp() {
+        every { routeLock.withRoutes<Any?>(any()) } answers { firstArg<() -> Any?>().invoke() }
+        every { vmService.internalIpsOf(any()) } answers { firstArg<Collection<String>>().associateWith { VM_IP } }
+        every { domainRepository.deleteById(any()) } just Runs
+    }
 
     @Test
     fun `목록은 VM의 도메인과 VM당 한도를 돌려준다`() {
@@ -61,7 +71,7 @@ class DomainServiceTest {
 
         val response = service.create(vm, "my-app", 8080)
 
-        verify { routeLock.lock() }
+        verify { routeLock.withRoutes<Any?>(any()) }
         assertEquals("https://my-app.example.com", response.url)
         assertEquals("synced", response.syncStatus)
         assertTrue(response.id.matches(Regex("^domain-[0-9a-hjkmnp-tv-z]{8}$")))
@@ -158,7 +168,7 @@ class DomainServiceTest {
     }
 
     @Test
-    fun `게이트웨이 반영에 실패하면 예외를 그대로 던져 트랜잭션을 되돌린다`() {
+    fun `게이트웨이 반영에 실패하면 저장한 기록만 지우고 예외를 그대로 던진다`() {
         val vm = activeVm()
         val saved = slot<HttpsDomain>()
         every { domainRepository.countByVmId(vm.id) } returns 0
@@ -172,6 +182,69 @@ class DomainServiceTest {
 
         assertEquals(ErrorCode.GATEWAY_SYNC_FAILED, error.errorCode)
         assertEquals(SyncStatus.PENDING, saved.captured.syncStatus)
+        verify(exactly = 1) { domainRepository.deleteById(saved.captured.id) }
+    }
+
+    @Test
+    fun `차례를 기다리는 사이 VM 삭제가 시작됐으면 저장하지 않고 409 CONFLICT다`() {
+        every { vmService.internalIpsOf(any()) } returns emptyMap()
+
+        val error = assertThrows<BusinessException> { service.create(activeVm(), "my-app", 8080) }
+
+        assertEquals(ErrorCode.CONFLICT, error.errorCode)
+        verify(exactly = 0) { domainRepository.saveAndFlush(any()) }
+    }
+
+    @Test
+    fun `수정 반영에 실패하면 수정 전 값과 반영 상태로 되돌리고 예외를 그대로 던진다`() {
+        val domain = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080).also { it.markSynced() }
+        useDomain(domain)
+        every { domainRepository.existsBySubdomain("new-app") } returns false
+        infraClient.failWith(BusinessException(ErrorCode.GATEWAY_SYNC_FAILED))
+
+        val error = assertThrows<BusinessException> { service.update(domain, "new-app", 3000) }
+
+        assertEquals(ErrorCode.GATEWAY_SYNC_FAILED, error.errorCode)
+        assertEquals("my-app", domain.subdomain)
+        assertEquals(8080, domain.internalPort)
+        assertEquals(SyncStatus.SYNCED, domain.syncStatus)
+    }
+
+    @Test
+    fun `되돌리기 전에 다른 요청이 바꿔 둔 값은 덮지 않는다`() {
+        val changedByMe = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080)
+        val changedByOther = HttpsDomain(DOMAIN_ID, VM_ID, "other-app", 9090)
+        every { domainRepository.findAllByVmIdOrderByCreatedAtAscIdAsc(VM_ID) } returnsMany
+            listOf(listOf(changedByMe), listOf(changedByOther))
+        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(changedByMe)
+        every { domainRepository.saveAndFlush(any()) } answers { firstArg() }
+        infraClient.failWith(BusinessException(ErrorCode.GATEWAY_SYNC_FAILED))
+
+        assertThrows<BusinessException> { service.update(changedByMe, null, 3000) }
+
+        assertEquals("other-app", changedByOther.subdomain)
+        assertEquals(9090, changedByOther.internalPort)
+    }
+
+    @Test
+    fun `로더가 읽은 뒤 바뀐 칸은 지금 DB 값을 지키고 보낸 칸만 바꾼다`() {
+        val loaded = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080)
+        useDomain(HttpsDomain(DOMAIN_ID, VM_ID, "renamed", 8080))
+
+        val response = service.update(loaded, null, 3000)
+
+        assertEquals("https://renamed.example.com", response.url)
+        assertEquals(3000, response.internalPort)
+    }
+
+    @Test
+    fun `로더가 읽은 뒤 지워진 도메인을 수정하면 되살리지 않고 404다`() {
+        useDomain()
+
+        val error = assertThrows<BusinessException> { service.update(HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080), null, 3000) }
+
+        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, error.errorCode)
+        verify(exactly = 0) { domainRepository.saveAndFlush(any()) }
     }
 
     @Test
@@ -179,13 +252,12 @@ class DomainServiceTest {
         val vm = activeVm()
         val domain = HttpsDomain(DOMAIN_ID, vm.id, "my-app", 8080).also { it.markSynced() }
         every { domainRepository.existsBySubdomain("new-app") } returns false
-        every { domainRepository.saveAndFlush(domain) } returns domain
-        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(domain)
+        useDomain(domain)
         every { vmService.internalIpsOf(setOf(vm.id)) } returns mapOf(vm.id to VM_IP)
 
         val response = service.update(domain, "new-app", 3000)
 
-        verify { routeLock.lock() }
+        verify { routeLock.withRoutes<Any?>(any()) }
         assertEquals(DOMAIN_ID, response.id)
         assertEquals("https://new-app.example.com", response.url)
         assertEquals(3000, response.internalPort)
@@ -197,8 +269,7 @@ class DomainServiceTest {
     fun `포트만 보내면 서브도메인은 그대로 두고 겹침 검사도 하지 않는다`() {
         val vm = activeVm()
         val domain = HttpsDomain(DOMAIN_ID, vm.id, "my-app", 8080)
-        every { domainRepository.saveAndFlush(domain) } returns domain
-        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(domain)
+        useDomain(domain)
         every { vmService.internalIpsOf(any()) } returns mapOf(vm.id to VM_IP)
 
         val response = service.update(domain, null, 3000)
@@ -211,6 +282,7 @@ class DomainServiceTest {
     @Test
     fun `자기 서브도메인을 그대로 보내면 겹침이 아니고 바뀐 게 없으면 반영하지 않는다`() {
         val domain = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080).also { it.markSynced() }
+        useDomain(domain)
 
         val response = service.update(domain, "my-app", 8080)
 
@@ -223,6 +295,7 @@ class DomainServiceTest {
     @Test
     fun `다른 도메인이 쓰는 서브도메인으로 바꾸면 409 ALREADY_EXISTS다`() {
         val domain = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080)
+        useDomain(domain)
         every { domainRepository.existsBySubdomain("taken") } returns true
 
         val error = assertThrows<BusinessException> { service.update(domain, "taken", null) }
@@ -234,6 +307,7 @@ class DomainServiceTest {
     @Test
     fun `수정을 저장하다 유니크 제약에 걸리면 409 ALREADY_EXISTS다`() {
         val domain = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080)
+        useDomain(domain)
         every { domainRepository.existsBySubdomain("racing") } returns false
         every { domainRepository.saveAndFlush(domain) } throws DataIntegrityViolationException("duplicate")
 
@@ -248,7 +322,7 @@ class DomainServiceTest {
 
         assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
         assertEquals(mapOf("fields" to listOf(FieldErrorDetail(null, "적어도 한 칸은 보내야 합니다."))), error.details)
-        verify(exactly = 0) { routeLock.lock() }
+        verify(exactly = 0) { routeLock.withRoutes<Any?>(any()) }
         assertTrue(infraClient.routeSyncCalls.isEmpty())
     }
 
@@ -257,7 +331,7 @@ class DomainServiceTest {
         val error = assertThrows<BusinessException> { service.update(HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080), "admin", null) }
 
         assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
-        verify(exactly = 0) { routeLock.lock() }
+        verify(exactly = 0) { routeLock.withRoutes<Any?>(any()) }
     }
 
     @Test
@@ -265,30 +339,33 @@ class DomainServiceTest {
         val vm = activeVm()
         val removed = HttpsDomain(DOMAIN_ID, vm.id, "my-app", 8080)
         val other = HttpsDomain("domain-7m3k9p2x", OTHER_VM, "other", 3000)
-        every { domainRepository.delete(removed) } returns Unit
-        every { domainRepository.flush() } returns Unit
-        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(other)
+        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(removed, other)
         every { vmService.internalIpsOf(setOf(OTHER_VM)) } returns mapOf(OTHER_VM to "192.0.2.30")
 
         service.delete(removed)
 
-        verify { routeLock.lock() }
-        verify { domainRepository.delete(removed) }
+        verify { routeLock.withRoutes<Any?>(any()) }
+        verify { domainRepository.deleteById(removed.id) }
         assertEquals(listOf(HttpsRoute("domain-7m3k9p2x", "other.example.com", "192.0.2.30:3000")), infraClient.currentRoutes())
     }
 
     @Test
-    fun `삭제 반영에 실패하면 예외를 그대로 던져 삭제를 되돌린다`() {
+    fun `삭제 반영에 실패하면 기록을 지우지 않고 예외를 그대로 던진다`() {
         val removed = HttpsDomain(DOMAIN_ID, VM_ID, "my-app", 8080)
-        every { domainRepository.delete(removed) } returns Unit
-        every { domainRepository.flush() } returns Unit
-        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns emptyList()
-        every { vmService.internalIpsOf(any()) } returns emptyMap()
+        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(removed)
         infraClient.failWith(BusinessException(ErrorCode.GATEWAY_SYNC_FAILED))
 
         val error = assertThrows<BusinessException> { service.delete(removed) }
 
         assertEquals(ErrorCode.GATEWAY_SYNC_FAILED, error.errorCode)
+        verify(exactly = 0) { domainRepository.deleteById(any()) }
+    }
+
+    // DB에 [domains]만 있는 것처럼 답한다
+    private fun useDomain(vararg domains: HttpsDomain) {
+        every { domainRepository.findAllByVmIdOrderByCreatedAtAscIdAsc(VM_ID) } returns domains.toList()
+        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns domains.toList()
+        every { domainRepository.saveAndFlush(any()) } answers { firstArg() }
     }
 
     private fun activeVm(): Vm = vm().also { it.markActive(VM_IP) }

@@ -69,6 +69,17 @@ class HttpsDomain(
         return true
     }
 
+    /** 수정한 값을 게이트웨이에 반영하지 못했을 때 수정 전 값으로 되돌린다. 게이트웨이에는 수정 전 라우트가 있으므로 반영 상태도 함께 되돌린다 */
+    fun restore(
+        subdomain: String,
+        internalPort: Int,
+        syncStatus: SyncStatus,
+    ) {
+        this.subdomain = subdomain
+        this.internalPort = internalPort
+        this.syncStatus = syncStatus
+    }
+
     /** 게이트웨이가 이 도메인이 든 라우트 목록 전체를 반영했을 때 */
     fun markSynced() {
         syncStatus = SyncStatus.SYNCED
