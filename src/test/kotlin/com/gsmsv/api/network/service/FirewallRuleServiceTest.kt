@@ -12,7 +12,7 @@ import com.gsmsv.api.network.domain.FirewallProtocol
 import com.gsmsv.api.network.domain.FirewallRule
 import com.gsmsv.api.network.domain.FirewallRuleSpec
 import com.gsmsv.api.network.dto.CreateFirewallRuleRequest
-import com.gsmsv.api.network.repository.FirewallSyncLock
+import com.gsmsv.api.network.repository.NetworkSyncLock
 import com.gsmsv.api.vm.domain.Vm
 import io.mockk.every
 import io.mockk.mockk
@@ -28,13 +28,13 @@ import kotlin.test.assertTrue
 
 class FirewallRuleServiceTest {
     private val store = mockk<FirewallRuleStore>(relaxed = true)
-    private val syncLock = mockk<FirewallSyncLock>()
+    private val syncLock = mockk<NetworkSyncLock>()
     private val infra = FakeNetworkInfraClient()
     private val service = FirewallRuleService(store, syncLock, infra)
 
     @BeforeEach
     fun setUp() {
-        every { syncLock.withLock<Any?>(any(), any()) } answers { secondArg<() -> Any?>().invoke() }
+        every { syncLock.withFirewall<Any?>(any(), any()) } answers { secondArg<() -> Any?>().invoke() }
     }
 
     @Test
@@ -53,7 +53,7 @@ class FirewallRuleServiceTest {
         assertTrue(call.enabled)
         assertEquals(listOf("fwrule-aaaaaaaa", "fwrule-bbbbbbbb"), call.rules.map { it.id })
         assertEquals("8000:8100", call.rules[1].dport)
-        verify { syncLock.withLock<Any?>(vm.id, any()) }
+        verify { syncLock.withFirewall<Any?>(vm.id, any()) }
         verify {
             store.add(
                 vm.id,

@@ -3,14 +3,15 @@ package com.gsmsv.api.vm.service
 import com.gsmsv.api.audit.domain.AuditEventType
 import com.gsmsv.api.audit.service.AuditRecorder
 import com.gsmsv.api.global.authorization.Owner
+import com.gsmsv.api.global.authorization.SystemActor
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.lifecycle.SYSTEM_OPERATION_CREATOR
 import com.gsmsv.api.infra.job.InfraJobAccepted
-import com.gsmsv.api.infra.network.NetworkInfraClient
-import com.gsmsv.api.infra.network.PortSyncResult
 import com.gsmsv.api.infra.vm.VmInfraClient
 import com.gsmsv.api.network.service.DomainService
+import com.gsmsv.api.network.service.PortForwardService
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.service.OperationService
@@ -32,22 +33,19 @@ class VmDeletionServiceTest {
     private val vmRepository = mockk<VmRepository> { every { saveAndFlush(any<Vm>()) } answers { firstArg() } }
     private val operationGuard = mockk<VmOperationGuard>(relaxed = true)
     private val operationService = mockk<OperationService>(relaxed = true)
-    private val networkClient = mockk<NetworkInfraClient>()
+    private val portForwardService = mockk<PortForwardService>(relaxed = true)
     private val domainService = mockk<DomainService>(relaxed = true)
     private val infraClient = mockk<VmInfraClient>()
     private val auditRecorder = mockk<AuditRecorder>(relaxed = true)
-    private val service =
-        VmDeletionService(vmRepository, operationGuard, operationService, networkClient, domainService, infraClient, auditRecorder)
+    private val starter = VmDeletionStarter(vmRepository, operationGuard, operationService, auditRecorder)
+    private val service = VmDeletionService(starter, operationService, portForwardService, domainService, infraClient)
     private val actor = UserActor(USER_ID)
 
     @BeforeEach
     fun setUp() {
         every { operationService.hasUnfinished(any(), VmRules.EXCLUSIVE_OPERATIONS) } returns false
-        every { operationService.register(OperationType.VM_DELETE, any(), USER_ID) } answers {
-            val vm = secondArg<Vm>()
-            Operation(OPERATION_ID, OperationType.VM_DELETE, "grn:${vm.owner.id}:${vm.id}", vm.owner, USER_ID, NOW)
-        }
-        every { networkClient.syncVmPorts(any(), any(), any()) } returns PortSyncResult(applied = true)
+        every { operationService.register(OperationType.VM_DELETE, any(), any()) } answers { operation(secondArg(), thirdArg()) }
+        every { operationService.current(OPERATION_ID) } answers { operation(activeVm(), USER_ID) }
     }
 
     @Test
@@ -65,7 +63,7 @@ class VmDeletionServiceTest {
             vmRepository.saveAndFlush(vm)
             operationService.register(OperationType.VM_DELETE, vm, USER_ID)
             auditRecorder.record(actor, AuditEventType.VM_DELETE, "grn:$USER_ID:${vm.id}", any())
-            networkClient.syncVmPorts(vm.id, VM_IP, emptyList())
+            portForwardService.reclaimAllOf(vm)
             domainService.resyncRoutes()
             infraClient.deleteVm(vm.id, OPERATION_ID)
             operationService.attachJob(OPERATION_ID, "job-1")
@@ -135,6 +133,52 @@ class VmDeletionServiceTest {
         )
         assertEquals(VmStatus.ACTIVE, busy.status)
     }
+
+    @Test
+    fun `예상하지 못한 오류로 맡기지 못해도 이미 커밋한 작업을 실패로 끝낸다`() {
+        val vm = activeVm()
+        every { infraClient.deleteVm(vm.id, OPERATION_ID) } throws IllegalStateException("응답 해석 실패")
+
+        val response = service.beginDeletion(actor, vm, ENCODED_NAME)
+
+        assertEquals("deleting", response.resource.status)
+        verify { operationService.finishWithoutJob(OPERATION_ID, match { it.retryable }) }
+    }
+
+    @Test
+    fun `맡긴 결과를 적지 못하면 실패로 끝내지 않고 폴러가 이어서 하도록 남긴 채 접수로 답한다`() {
+        val vm = activeVm()
+        every { infraClient.deleteVm(vm.id, OPERATION_ID) } returns InfraJobAccepted("job-1", "queued", 0)
+        every { operationService.attachJob(OPERATION_ID, "job-1") } throws IllegalStateException("DB 오류")
+
+        val response = service.beginDeletion(actor, vm, ENCODED_NAME)
+
+        assertEquals(OPERATION_ID, response.operation.id)
+        assertEquals("queued", response.operation.status)
+        verify(exactly = 0) { operationService.finishWithoutJob(any(), any()) }
+    }
+
+    @Test
+    fun `만료 삭제와 팀 해체 삭제는 시작만 하고 Infra를 부르지 않는다`() {
+        val expired = activeVm()
+        val dissolved = activeVm()
+
+        service.beginExpiryDeletion(expired)
+        val operation = service.scheduleDeletion(actor, dissolved)
+
+        assertEquals(OPERATION_ID, operation.id)
+        assertEquals(listOf(VmStatus.DELETING, VmStatus.DELETING), listOf(expired.status, dissolved.status))
+        verify { operationService.register(OperationType.VM_DELETE, expired, SYSTEM_OPERATION_CREATOR) }
+        verify { auditRecorder.record(SystemActor, AuditEventType.VM_DELETE, any(), any()) }
+        verify(exactly = 0) { portForwardService.reclaimAllOf(any()) }
+        verify(exactly = 0) { domainService.resyncRoutes() }
+        verify(exactly = 0) { infraClient.deleteVm(any(), any()) }
+    }
+
+    private fun operation(
+        vm: Vm,
+        createdBy: String,
+    ) = Operation(OPERATION_ID, OperationType.VM_DELETE, "grn:${vm.owner.id}:${vm.id}", vm.owner, createdBy, NOW)
 
     private fun activeVm() = newVm().apply { markActive() }
 

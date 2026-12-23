@@ -36,7 +36,8 @@ class TeamDissolutionChildStarter(
         return when (child.resourceType) {
             "vm" -> {
                 val vm = resourceLoader.load(actor, grn, Action.DELETE, vmReader)
-                vmDeletionService.beginDeletion(actor, vm, vm.name).operation.id
+                // 해체 트랜잭션 안이라 시작만 한다. Infra에 맡기는 일은 VM 삭제 폴러가 한다
+                vmDeletionService.scheduleDeletion(actor, vm).id
             }
 
             "db" -> {
