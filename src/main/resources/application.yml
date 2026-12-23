@@ -45,6 +45,7 @@ spring:
 app:
   mail:
     from: ${MAIL_FROM:}
+  web-url: ${APP_WEB_URL:http://localhost}
 
 gsmsv:
   app:
