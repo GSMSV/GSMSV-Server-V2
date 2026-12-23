@@ -1,13 +1,6 @@
 package com.gsmsv.api.quota.service
 
-import org.springframework.stereotype.Component
-
-/**
- * 개인 VM 할당량 합계 조회 포트.
- *
- * **(미정)** VM 도메인(#90)이 아직 없어서 [PlaceholderPersonalVmUsageReader]가 0을 돌려준다.
- * VM service가 생기면 그 service로 바꾼다 (다른 도메인 repository를 직접 부르지 않는다).
- */
+/** 개인 VM 할당량 합계 조회 포트. 구현은 VM 도메인에 있다. VM 생성·사양 변경의 한도 검사와 같은 값을 준다. */
 interface PersonalVmUsageReader {
     fun allocated(userId: String): VmAllocation
 }
@@ -18,8 +11,3 @@ data class VmAllocation(
     val ramGib: Int,
     val ssdGib: Int,
 )
-
-@Component
-class PlaceholderPersonalVmUsageReader : PersonalVmUsageReader {
-    override fun allocated(userId: String): VmAllocation = VmAllocation(0, 0, 0)
-}
