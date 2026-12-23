@@ -153,7 +153,7 @@ class TeamMemberService(
         currentLeader.changeRole(TeamRole.MEMBER)
         teamMemberRepository.flush()
         nextLeader.changeRole(TeamRole.LEADER)
-        val nextLeaderName = userService.findById(nextLeader.userId)?.name ?: nextLeader.userId
+        val nextLeaderName = userService.findById(nextLeader.userId)?.name ?: "새 팀장"
         auditRecorder.record(
             actor,
             AuditEventType.TEAM_LEADER_TRANSFERRED,
