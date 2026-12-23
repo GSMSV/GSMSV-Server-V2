@@ -5,11 +5,14 @@ import com.gsmsv.api.audit.service.AuditRecorder
 import com.gsmsv.api.database.service.DatabaseQuotaService
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.AdminActor
+import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.TeamLoader
 import com.gsmsv.api.global.authorization.TeamRole
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.notification.domain.NotificationCategory
+import com.gsmsv.api.notification.service.NotificationMessage
 import com.gsmsv.api.notification.service.NotificationSender
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.domain.TeamMember
@@ -87,6 +90,23 @@ class TeamMemberServiceTest {
         assertEquals(TeamRole.LEADER, devops.role)
         verify { memberRepository.delete(leader) }
         verify { memberRepository.flush() }
+        verify {
+            auditRecorder.record(
+                actor,
+                AuditEventType.TEAM_LEADER_TRANSFERRED,
+                team.id,
+                mapOf("member_id" to devops.id),
+            )
+        }
+        verify {
+            notificationSender.send(
+                Owner.Team(team.id),
+                match {
+                    it.category == NotificationCategory.TEAM_LEADER_TRANSFERRED &&
+                        it.body.contains(devops.id)
+                },
+            )
+        }
     }
 
     @Test

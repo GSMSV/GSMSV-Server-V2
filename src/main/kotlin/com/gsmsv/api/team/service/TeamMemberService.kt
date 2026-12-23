@@ -81,6 +81,20 @@ class TeamMemberService(
             teamMemberRepository.delete(member)
             teamMemberRepository.flush()
             successor.changeRole(TeamRole.LEADER)
+            auditRecorder.record(
+                actor,
+                AuditEventType.TEAM_LEADER_TRANSFERRED,
+                team.id,
+                mapOf("member_id" to successor.id),
+            )
+            notificationSender.send(
+                Owner.Team(team.id),
+                NotificationMessage(
+                    NotificationCategory.TEAM_LEADER_TRANSFERRED,
+                    "팀장이 변경되었습니다",
+                    "${successor.id} 사용자가 새 팀장이 되었습니다.",
+                ),
+            )
         } else {
             teamMemberRepository.delete(member)
         }
