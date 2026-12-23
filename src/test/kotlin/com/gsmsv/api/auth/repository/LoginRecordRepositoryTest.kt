@@ -63,29 +63,34 @@ class LoginRecordRepositoryTest
             assertNull(repository.consumeState("connection-state", now))
         }
 
+        // 트랜잭션 없이 돌아 저장한 사용자가 커밋된다. 같은 DB를 쓰는 다른 테스트에 남지 않게 직접 지운다
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
         fun `provider가 다르면 오류를 내도 연결 state를 복구하지 않는다`() {
             val userId = "user-155state0001"
             userRepository.saveAndFlush(user(userId))
-            val state = loginStateService.issueConnectionState(userId, "GITHUB") { it }
-            val transactionTemplate = TransactionTemplate(transactionManager)
+            try {
+                val state = loginStateService.issueConnectionState(userId, "GITHUB") { it }
+                val transactionTemplate = TransactionTemplate(transactionManager)
 
-            val error =
-                assertFailsWith<BusinessException> {
-                    transactionTemplate.executeWithoutResult {
-                        loginStateService.consumeConnectionState(state, "DISCORD")
+                val error =
+                    assertFailsWith<BusinessException> {
+                        transactionTemplate.executeWithoutResult {
+                            loginStateService.consumeConnectionState(state, "DISCORD")
+                        }
                     }
-                }
-            assertEquals(ErrorCode.OAUTH_STATE_INVALID, error.errorCode)
+                assertEquals(ErrorCode.OAUTH_STATE_INVALID, error.errorCode)
 
-            val remainingStates =
-                jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM auth_login_states WHERE state_hash = ?",
-                    Int::class.java,
-                    LoginStateService.sha256(state),
-                )
-            assertEquals(0, remainingStates)
+                val remainingStates =
+                    jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM auth_login_states WHERE state_hash = ?",
+                        Int::class.java,
+                        LoginStateService.sha256(state),
+                    )
+                assertEquals(0, remainingStates)
+            } finally {
+                userRepository.deleteById(userId)
+            }
         }
 
         @Test
@@ -142,8 +147,8 @@ class LoginRecordRepositoryTest
         private fun user(id: String) =
             User(
                 id = id,
-                dataGsmId = "school-1",
-                email = "student@example.com",
+                dataGsmId = "gsm-$id",
+                email = "$id@example.com",
                 name = "학생",
                 role = Role.USER,
                 status = UserStatus.ACTIVE,
