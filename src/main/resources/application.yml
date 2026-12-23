@@ -11,7 +11,7 @@ spring:
     name: GSMSV-Server-V2
 app:
   mail:
-    from: ${MAIL_FROM}
+    from: ${MAIL_FROM:}
   servlet:
     multipart:
       # 모든 업로드 API에 같은 한도다. 가장 큰 업로드(압축 파일 배포)에 맞춘다.
