@@ -16,6 +16,7 @@ import com.gsmsv.api.team.domain.TeamMember
 import com.gsmsv.api.team.domain.TeamStatus
 import com.gsmsv.api.team.repository.TeamMemberRepository
 import com.gsmsv.api.team.repository.TeamRepository
+import com.gsmsv.api.user.service.UserService
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -31,6 +32,7 @@ class TeamMemberServiceTest {
     private val quotaService = mockk<DatabaseQuotaService>()
     private val notificationSender = mockk<NotificationSender>(relaxed = true)
     private val auditRecorder = mockk<AuditRecorder>(relaxed = true)
+    private val userService = mockk<UserService>(relaxed = true)
     private val service =
         TeamMemberService(
             teamRepository,
@@ -40,6 +42,7 @@ class TeamMemberServiceTest {
             quotaService,
             notificationSender,
             auditRecorder,
+            userService,
         )
     private val actor = UserActor("user-a1b2c3d4e5f6")
     private val team = Team("team-c3d4e5f6g7h8", "학교팀", TeamStatus.APPROVED)
