@@ -5,17 +5,22 @@ import com.gsmsv.api.audit.service.AuditRecorder
 import com.gsmsv.api.database.service.DatabaseQuotaService
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.AdminActor
+import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.TeamLoader
 import com.gsmsv.api.global.authorization.TeamRole
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.notification.domain.NotificationCategory
+import com.gsmsv.api.notification.service.NotificationMessage
 import com.gsmsv.api.notification.service.NotificationSender
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.domain.TeamMember
 import com.gsmsv.api.team.domain.TeamStatus
 import com.gsmsv.api.team.repository.TeamMemberRepository
 import com.gsmsv.api.team.repository.TeamRepository
+import com.gsmsv.api.user.domain.User
+import com.gsmsv.api.user.service.UserService
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -31,6 +36,7 @@ class TeamMemberServiceTest {
     private val quotaService = mockk<DatabaseQuotaService>()
     private val notificationSender = mockk<NotificationSender>(relaxed = true)
     private val auditRecorder = mockk<AuditRecorder>(relaxed = true)
+    private val userService = mockk<UserService>(relaxed = true)
     private val service =
         TeamMemberService(
             teamRepository,
@@ -40,6 +46,7 @@ class TeamMemberServiceTest {
             quotaService,
             notificationSender,
             auditRecorder,
+            userService,
         )
     private val actor = UserActor("user-a1b2c3d4e5f6")
     private val team = Team("team-c3d4e5f6g7h8", "학교팀", TeamStatus.APPROVED)
@@ -77,6 +84,7 @@ class TeamMemberServiceTest {
         every { teamLoader.load(actor, team.id, Action.LEAVE_TEAM, teamService) } returns team
         every { memberRepository.findByTeamIdAndUserId(team.id, actor.userId) } returns leader
         every { memberRepository.findAllByTeamId(team.id) } returns listOf(leader, devops)
+        every { userService.findById(devops.userId) } returns mockk<User>(relaxed = true).also { every { it.name } returns "홍길동" }
         every { memberRepository.flush() } answers {
             assertEquals(TeamRole.LEADER, leader.role)
             assertEquals(TeamRole.DEVOPS, devops.role)
@@ -87,6 +95,23 @@ class TeamMemberServiceTest {
         assertEquals(TeamRole.LEADER, devops.role)
         verify { memberRepository.delete(leader) }
         verify { memberRepository.flush() }
+        verify {
+            auditRecorder.record(
+                actor,
+                AuditEventType.TEAM_LEADER_TRANSFERRED,
+                team.id,
+                mapOf("member_id" to devops.id),
+            )
+        }
+        verify {
+            notificationSender.send(
+                Owner.Team(team.id),
+                match {
+                    it.category == NotificationCategory.TEAM_LEADER_TRANSFERRED &&
+                        it.body == "홍길동 님이 새 팀장이 되었습니다."
+                },
+            )
+        }
     }
 
     @Test

@@ -21,6 +21,7 @@ import com.gsmsv.api.team.dto.ChangeMemberRoleResponse
 import com.gsmsv.api.team.dto.TransferLeaderResponse
 import com.gsmsv.api.team.repository.TeamMemberRepository
 import com.gsmsv.api.team.repository.TeamRepository
+import com.gsmsv.api.user.service.UserService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -33,6 +34,7 @@ class TeamMemberService(
     private val databaseQuotaService: DatabaseQuotaService,
     private val notificationSender: NotificationSender,
     private val auditRecorder: AuditRecorder,
+    private val userService: UserService,
 ) {
     @Transactional
     fun removeMember(
@@ -81,6 +83,20 @@ class TeamMemberService(
             teamMemberRepository.delete(member)
             teamMemberRepository.flush()
             successor.changeRole(TeamRole.LEADER)
+            auditRecorder.record(
+                actor,
+                AuditEventType.TEAM_LEADER_TRANSFERRED,
+                team.id,
+                mapOf("member_id" to successor.id),
+            )
+            notificationSender.send(
+                Owner.Team(team.id),
+                NotificationMessage(
+                    NotificationCategory.TEAM_LEADER_TRANSFERRED,
+                    "팀장이 변경되었습니다",
+                    "${userService.findById(successor.userId)?.name ?: "새 팀장"} 님이 새 팀장이 되었습니다.",
+                ),
+            )
         } else {
             teamMemberRepository.delete(member)
         }
