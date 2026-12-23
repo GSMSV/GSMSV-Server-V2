@@ -39,7 +39,7 @@ class MyQuotaService(
                     count = CountUsageResponse(database.countUsed, database.countLimit),
                     sharedStorageGb = StorageUsageResponse(database.sharedStorageUsedGib, database.sharedStorageLimitGib),
                 ),
-            // (미정) 서버리스 도메인이 아직 없어서 사용량은 0이다
+            // 서버리스 도메인이 아직 없어 만들어진 함수도 실행 기록도 없으므로, 도메인이 생기기 전까지 사용량은 0이다
             fn =
                 MyFnQuotaResponse(
                     count = CountUsageResponse(0, FN_PERSONAL_COUNT),

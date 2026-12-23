@@ -68,6 +68,13 @@ ktlint {
     version.set("1.8.0")
 }
 
+// Kotlin 플러그인이 kotlin-* 의존성을 자기 버전으로 올리는데, ktlint 1.8.0은 Kotlin 2.2.21로 빌드돼서 2.5부터 깨진다
+configurations.named("ktlint") {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin") useVersion("2.2.21")
+    }
+}
+
 tasks.withType<Test> {
     useJUnitPlatform()
 }

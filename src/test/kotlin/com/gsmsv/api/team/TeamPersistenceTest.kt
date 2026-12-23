@@ -5,7 +5,9 @@ import com.gsmsv.api.global.authorization.TeamLoader
 import com.gsmsv.api.global.authorization.TeamRole
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.team.domain.Team
+import com.gsmsv.api.team.domain.TeamInvitation
 import com.gsmsv.api.team.domain.TeamMember
+import com.gsmsv.api.team.repository.TeamInvitationRepository
 import com.gsmsv.api.team.repository.TeamMemberRepository
 import com.gsmsv.api.team.repository.TeamRepository
 import com.gsmsv.api.team.service.TeamService
@@ -15,7 +17,9 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.PageRequest
 import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
@@ -30,6 +34,7 @@ class TeamPersistenceTest
     constructor(
         private val teamRepository: TeamRepository,
         private val teamMemberRepository: TeamMemberRepository,
+        private val invitationRepository: TeamInvitationRepository,
         private val teamService: TeamService,
         private val teamLoader: TeamLoader,
     ) {
@@ -90,6 +95,49 @@ class TeamPersistenceTest
                 )
             }
         }
+
+        @Test
+        fun `내 팀 목록은 커서가 없으면 첫 장부터 최신 순으로 주고 커서 뒤로 이어진다`() {
+            val older = Team(IdGenerator.teamId(), "먼저 만든 팀", initialCreatedAt = Instant.parse("2026-12-01T00:00:01Z"))
+            val newer = Team(IdGenerator.teamId(), "나중에 만든 팀", initialCreatedAt = Instant.parse("2026-12-01T00:00:02Z"))
+            teamRepository.saveAllAndFlush(listOf(older, newer))
+            val teamIds = listOf(older.id, newer.id)
+
+            val first = teamRepository.findPageByIds(teamIds, null, null, PageRequest.of(0, 20))
+            val next = teamRepository.findPageByIds(teamIds, newer.createdAt, newer.id, PageRequest.of(0, 20))
+
+            assertEquals(listOf(newer.id, older.id), first.map(Team::id))
+            assertEquals(listOf(older.id), next.map(Team::id))
+        }
+
+        @Test
+        fun `초대 목록은 커서가 없으면 첫 장부터 최신 순으로 주고 커서 뒤로 이어진다`() {
+            val teamId = IdGenerator.teamId()
+            teamRepository.saveAndFlush(Team(teamId, "초대 목록 테스트 팀"))
+            val older = invitation(teamId, "a", "2026-12-01T00:00:01Z")
+            val newer = invitation(teamId, "b", "2026-12-01T00:00:02Z")
+            invitationRepository.saveAllAndFlush(listOf(older, newer))
+            val now = Instant.parse("2026-12-02T00:00:00Z")
+
+            val first = invitationRepository.findActivePage(teamId, now, null, null, PageRequest.of(0, 20))
+            val next = invitationRepository.findActivePage(teamId, now, newer.sentAt, newer.id, PageRequest.of(0, 20))
+
+            assertEquals(listOf(newer.id, older.id), first.map { it.id })
+            assertEquals(listOf(older.id), next.map { it.id })
+        }
+
+        private fun invitation(
+            teamId: String,
+            key: String,
+            sentAt: String,
+        ) = TeamInvitation(
+            id = IdGenerator.invitationId(),
+            teamId = teamId,
+            email = "$key@example.com",
+            initialTokenHash = key.repeat(64),
+            initialSentAt = Instant.parse(sentAt),
+            initialExpiresAt = Instant.parse("2026-12-08T00:00:00Z"),
+        )
 
         companion object {
             private const val USER_ID = "user-a1b2c3d4e5f6"

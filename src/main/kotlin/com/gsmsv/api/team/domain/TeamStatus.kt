@@ -4,4 +4,7 @@ enum class TeamStatus {
     PENDING,
     APPROVED,
     REJECTED,
+    DISSOLUTION_REQUESTED,
+    DISSOLVING,
+    DISSOLVED,
 }

@@ -1,6 +1,9 @@
 package com.gsmsv.api.auth.repository
 
 import com.gsmsv.api.TestcontainersConfiguration
+import com.gsmsv.api.auth.service.LoginStateService
+import com.gsmsv.api.global.exception.BusinessException
+import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.security.Role
 import com.gsmsv.api.user.domain.User
 import com.gsmsv.api.user.domain.UserStatus
@@ -11,9 +14,13 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -26,8 +33,10 @@ class LoginRecordRepositoryTest
     @Autowired
     constructor(
         private val repository: LoginRecordRepository,
+        private val loginStateService: LoginStateService,
         private val userRepository: UserRepository,
         private val jdbcTemplate: JdbcTemplate,
+        private val transactionManager: PlatformTransactionManager,
     ) {
         private val now = Instant.parse("2026-01-01T00:00:00Z")
 
@@ -40,6 +49,48 @@ class LoginRecordRepositoryTest
                 )
 
             assertEquals(1, columnCount)
+        }
+
+        @Test
+        fun `계정 연결 state는 요청 사용자와 provider를 보관하고 한 번만 소모한다`() {
+            userRepository.saveAndFlush(user("user-0123456789ab"))
+            repository.saveState("connection-state", "/", "", "user-0123456789ab", "GITHUB", now, now.plusSeconds(300))
+
+            val state = repository.consumeState("connection-state", now)
+
+            assertEquals("user-0123456789ab", state?.userId)
+            assertEquals("GITHUB", state?.connectionProvider)
+            assertNull(repository.consumeState("connection-state", now))
+        }
+
+        // 트랜잭션 없이 돌아 저장한 사용자가 커밋된다. 같은 DB를 쓰는 다른 테스트에 남지 않게 직접 지운다
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        fun `provider가 다르면 오류를 내도 연결 state를 복구하지 않는다`() {
+            val userId = "user-155state0001"
+            userRepository.saveAndFlush(user(userId))
+            try {
+                val state = loginStateService.issueConnectionState(userId, "GITHUB") { it }
+                val transactionTemplate = TransactionTemplate(transactionManager)
+
+                val error =
+                    assertFailsWith<BusinessException> {
+                        transactionTemplate.executeWithoutResult {
+                            loginStateService.consumeConnectionState(state, "DISCORD")
+                        }
+                    }
+                assertEquals(ErrorCode.OAUTH_STATE_INVALID, error.errorCode)
+
+                val remainingStates =
+                    jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM auth_login_states WHERE state_hash = ?",
+                        Int::class.java,
+                        LoginStateService.sha256(state),
+                    )
+                assertEquals(0, remainingStates)
+            } finally {
+                userRepository.deleteById(userId)
+            }
         }
 
         @Test
@@ -96,8 +147,8 @@ class LoginRecordRepositoryTest
         private fun user(id: String) =
             User(
                 id = id,
-                dataGsmId = "school-1",
-                email = "student@example.com",
+                dataGsmId = "gsm-$id",
+                email = "$id@example.com",
                 name = "학생",
                 role = Role.USER,
                 status = UserStatus.ACTIVE,

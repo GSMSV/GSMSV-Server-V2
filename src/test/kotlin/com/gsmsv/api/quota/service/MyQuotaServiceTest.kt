@@ -47,6 +47,15 @@ class MyQuotaServiceTest {
     }
 
     @Test
+    fun `한도를 거의 쓴 계정은 남은 만큼만 최대 사양으로 받는다`() {
+        every { vmUsageReader.allocated(ME) } returns VmAllocation(3, 8, 25)
+
+        val result = service.get(AuthenticatedUser(ME, Role.USER))
+
+        assertThat(result.vm.maxCreatable).isEqualTo(MaxCreatableResponse(1, 0, 5))
+    }
+
+    @Test
     fun `사용량이 한도보다 크면 최대 사양은 0이다`() {
         every { vmUsageReader.allocated(ME) } returns VmAllocation(6, 8, 40)
 

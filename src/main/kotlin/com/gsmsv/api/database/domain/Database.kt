@@ -2,6 +2,8 @@ package com.gsmsv.api.database.domain
 
 import com.gsmsv.api.global.authorization.OwnedResource
 import com.gsmsv.api.global.authorization.Owner
+import com.gsmsv.api.global.lifecycle.ExpiringResource
+import com.gsmsv.api.global.lifecycle.LifecycleStatus
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -9,6 +11,7 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
+import jakarta.persistence.Version
 import java.time.Instant
 
 /**
@@ -41,9 +44,13 @@ class Database(
     val createdBy: String,
     initialExpiresAt: Instant,
     initialCreatedAt: Instant = Instant.now(),
-) : OwnedResource {
+) : ExpiringResource {
+    init {
+        require(isValidName(initialName)) { NAME_RULE_MESSAGE }
+    }
+
     @Column(nullable = false)
-    final var name: String = initialName
+    final override var name: String = initialName
         private set
 
     @Enumerated(EnumType.STRING)
@@ -55,6 +62,12 @@ class Database(
     final var writeLocked: Boolean = false
         private set
 
+    /** 낙관적 잠금. 같은 행을 동시에 바꾸면 늦게 커밋하는 쪽이 실패한다. 처음 저장할 때 DB가 채운다 */
+    @Version
+    @Column(nullable = false)
+    final var version: Long? = null
+        private set
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = initialCreatedAt
 
@@ -63,7 +76,7 @@ class Database(
         private set
 
     @Column(name = "expires_at", nullable = false)
-    final var expiresAt: Instant = initialExpiresAt
+    final override var expiresAt: Instant = initialExpiresAt
         private set
 
     @Column(name = "deleted_at")
@@ -75,6 +88,19 @@ class Database(
     final var passwordEncrypted: String? = null
         private set
 
+    /** 복원 중일 때만 있다. 요청을 받을 때 정한 복원 직전 백업 id로, 작업이 이 id로 덤프를 남긴다 (7.12) */
+    @Column(name = "restore_pre_backup_id", length = 15)
+    final var restorePreBackupId: String? = null
+        private set
+
+    /**
+     * 삭제된 DB를 되살려 만든 DB일 때만 있다. 되살린 백업의 하위 자원 표기 `{삭제된 DB GRN}/{backup id}`다 (11.12).
+     * 발급 작업이 database를 만든 뒤 이 백업을 넣는다
+     */
+    @Column(name = "recovered_from", length = 64, updatable = false)
+    final var recoveredFrom: String? = null
+        private set
+
     override val owner: Owner
         get() =
             when (ownerType) {
@@ -83,6 +109,7 @@ class Database(
             }
 
     fun rename(name: String) {
+        require(isValidName(name)) { NAME_RULE_MESSAGE }
         this.name = name
     }
 
@@ -97,7 +124,17 @@ class Database(
         status = DatabaseStatus.FAILED
     }
 
-    /** 만료 정지. 계정을 잠그고 데이터는 남긴다 */
+    override val lifecycleStatus: LifecycleStatus
+        get() =
+            when (status) {
+                DatabaseStatus.ACTIVE -> LifecycleStatus.ACTIVE
+                DatabaseStatus.SUSPENDED -> LifecycleStatus.SUSPENDED
+                DatabaseStatus.FAILED -> LifecycleStatus.FAILED
+                DatabaseStatus.DELETING -> LifecycleStatus.DELETING
+                DatabaseStatus.CREATING, DatabaseStatus.RESTORING, DatabaseStatus.DELETED -> LifecycleStatus.BUSY
+            }
+
+    /** 만료 정지. 상태만 바꾸고, 계정 잠금은 부르는 쪽이 한다. 데이터는 남긴다 */
     fun suspend() {
         check(status == DatabaseStatus.ACTIVE) { "사용 중인 DB만 정지할 수 있습니다." }
         status = DatabaseStatus.SUSPENDED
@@ -129,8 +166,29 @@ class Database(
         writeLocked = false
     }
 
+    /** 백업에서 복원을 시작한다. 사용 중인 DB만 복원한다 (7.12) */
+    fun startRestoring(preRestoreBackupId: String) {
+        check(status == DatabaseStatus.ACTIVE) { "사용 중인 DB만 복원할 수 있습니다." }
+        status = DatabaseStatus.RESTORING
+        restorePreBackupId = preRestoreBackupId
+    }
+
+    /** 복원 작업이 끝나면 성공·실패와 관계없이 사용 중으로 돌아간다 */
+    fun finishRestoring() {
+        check(status == DatabaseStatus.RESTORING) { "복원 중인 DB가 아닙니다." }
+        status = DatabaseStatus.ACTIVE
+        restorePreBackupId = null
+    }
+
+    /**
+     * 만드는 중·복원 중이거나 삭제된 DB는 삭제를 시작할 수 없다.
+     * 지난 삭제 작업이 실패해 `deleting`에 남은 DB는 다시 시작할 수 있다. 삭제 작업이 아직 끝나지 않았는지는 service가 본다 (#231)
+     */
+    val canStartDeleting: Boolean
+        get() = status in DELETABLE
+
     fun startDeleting() {
-        check(status in DELETABLE) { "이 상태의 DB는 삭제를 시작할 수 없습니다." }
+        check(canStartDeleting) { "이 상태의 DB는 삭제를 시작할 수 없습니다." }
         status = DatabaseStatus.DELETING
     }
 
@@ -155,7 +213,21 @@ class Database(
         /** 계정당 동시 연결 수 (24번 DBaaS 7장). 설정값으로 옮길 때까지 기본값으로 둔다 */
         const val DEFAULT_MAX_CONNECTIONS = 10
 
-        private val DELETABLE = setOf(DatabaseStatus.ACTIVE, DatabaseStatus.SUSPENDED, DatabaseStatus.FAILED)
+        private val NAME_LENGTH = 1..30
+
+        /** 이름 규칙을 어겼을 때 사용자에게 보이는 문구. 발급(7.2·7.3)과 이름 수정(7.7)이 같이 쓴다 */
+        const val NAME_RULE_MESSAGE = "DB 이름은 공백 제거 후 1~30자이고 제어 문자가 없어야 합니다."
+
+        /**
+         * 앞뒤 공백을 지운 뒤 1~30자(글자 기준)이고 제어 문자(줄바꿈·탭 등)가 없는지. 사용자 입력은 지운 값을 넘긴다.
+         * 이름은 화면에 보이는 별명이라 같은 소유자 안에서 겹쳐도 된다 (#223)
+         */
+        fun isValidName(name: String): Boolean =
+            name == name.trim() &&
+                name.codePointCount(0, name.length) in NAME_LENGTH &&
+                name.codePoints().noneMatch(Character::isISOControl)
+
+        private val DELETABLE = setOf(DatabaseStatus.ACTIVE, DatabaseStatus.SUSPENDED, DatabaseStatus.FAILED, DatabaseStatus.DELETING)
 
         fun create(
             id: String,
@@ -164,6 +236,7 @@ class Database(
             engine: DatabaseEngine,
             createdBy: String,
             expiresAt: Instant,
+            recoveredFrom: String? = null,
         ): Database =
             Database(
                 id = id,
@@ -177,6 +250,6 @@ class Database(
                 engine = engine,
                 createdBy = createdBy,
                 initialExpiresAt = expiresAt,
-            )
+            ).also { it.recoveredFrom = recoveredFrom }
     }
 }
