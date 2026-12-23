@@ -19,6 +19,8 @@ import com.gsmsv.api.team.domain.TeamMember
 import com.gsmsv.api.team.domain.TeamStatus
 import com.gsmsv.api.team.repository.TeamMemberRepository
 import com.gsmsv.api.team.repository.TeamRepository
+import com.gsmsv.api.user.domain.User
+import com.gsmsv.api.user.service.UserService
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -34,6 +36,7 @@ class TeamMemberServiceTest {
     private val quotaService = mockk<DatabaseQuotaService>()
     private val notificationSender = mockk<NotificationSender>(relaxed = true)
     private val auditRecorder = mockk<AuditRecorder>(relaxed = true)
+    private val userService = mockk<UserService>(relaxed = true)
     private val service =
         TeamMemberService(
             teamRepository,
@@ -43,6 +46,7 @@ class TeamMemberServiceTest {
             quotaService,
             notificationSender,
             auditRecorder,
+            userService,
         )
     private val actor = UserActor("user-a1b2c3d4e5f6")
     private val team = Team("team-c3d4e5f6g7h8", "학교팀", TeamStatus.APPROVED)
@@ -80,6 +84,7 @@ class TeamMemberServiceTest {
         every { teamLoader.load(actor, team.id, Action.LEAVE_TEAM, teamService) } returns team
         every { memberRepository.findByTeamIdAndUserId(team.id, actor.userId) } returns leader
         every { memberRepository.findAllByTeamId(team.id) } returns listOf(leader, devops)
+        every { userService.findById(devops.userId) } returns mockk<User>(relaxed = true).also { every { it.name } returns "홍길동" }
         every { memberRepository.flush() } answers {
             assertEquals(TeamRole.LEADER, leader.role)
             assertEquals(TeamRole.DEVOPS, devops.role)
@@ -103,7 +108,7 @@ class TeamMemberServiceTest {
                 Owner.Team(team.id),
                 match {
                     it.category == NotificationCategory.TEAM_LEADER_TRANSFERRED &&
-                        it.body.contains(devops.id)
+                        it.body == "홍길동 님이 새 팀장이 되었습니다."
                 },
             )
         }
