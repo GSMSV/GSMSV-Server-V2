@@ -29,21 +29,27 @@ sealed interface Decision {
     val isAllowed: Boolean
         get() = this == Allow || this == AllowAsAdmin
 
+    /** 거부할 때 돌려줄 에러 코드. 허용이면 null. 응답과 거부 로그가 같은 상태 코드를 쓰도록 여기서만 정한다 */
+    val errorCode: ErrorCode?
+        get() =
+            when (this) {
+                Allow, AllowAsAdmin -> null
+                is Forbidden -> ErrorCode.ACCESS_DENIED
+                TeamNotApproved -> ErrorCode.TEAM_NOT_APPROVED
+                NotFound -> ErrorCode.RESOURCE_NOT_FOUND
+            }
+
     fun throwIfDenied() {
-        when (this) {
-            Allow, AllowAsAdmin -> Unit
-            is Forbidden -> throw forbidden()
-            TeamNotApproved -> throw BusinessException(ErrorCode.TEAM_NOT_APPROVED)
-            NotFound -> throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
-        }
+        val code = errorCode ?: return
+        throw if (this is Forbidden) forbidden(code) else BusinessException(code)
     }
 }
 
 // details 키 이름은 Contracts-V2가 아직 정하지 않았다 (api-rules 3장 공통 에러 code). 정해지면 맞춘다
-private fun Decision.Forbidden.forbidden(): BusinessException {
+private fun Decision.Forbidden.forbidden(code: ErrorCode): BusinessException {
     val roleText = actorRole?.let { " 내 역할: ${it.description}" } ?: ""
     return BusinessException(
-        ErrorCode.ACCESS_DENIED,
+        code,
         details =
             buildMap {
                 put("required_role", required.name)

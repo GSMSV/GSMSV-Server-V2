@@ -38,7 +38,7 @@ class AuthorizationAuditLogger {
         decision: Decision,
         reason: DenialReason,
     ) {
-        val status = if (decision == Decision.NotFound) 404 else 403
+        val status = decision.errorCode?.status?.value()
         log.info { "actor=${describe(actor)} action=$action target=$target decision=$decision status=$status reason=$reason" }
     }
 
