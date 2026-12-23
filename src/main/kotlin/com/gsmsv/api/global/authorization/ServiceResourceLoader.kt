@@ -14,7 +14,7 @@ class ServiceResourceLoader(
     private val auditLogger: AuthorizationAuditLogger,
 ) {
     /**
-     * GRN으로 자원을 꺼내고 [action] 권한을 판단한다.
+     * GRN으로 자원을 꺼내고 [action] 권한을 판단한다. 404·403 거부는 이유와 함께 로그 한 줄을 남긴다.
      *
      * @throws BusinessException GRN 형식·종류 오류는 400, 볼 수 없으면 404, 권한이 없으면 403
      * @throws IllegalStateException 요청 안에서 엔드포인트의 [RequirePermission]과 다른 동작을 넘기면
@@ -27,14 +27,21 @@ class ServiceResourceLoader(
     ): T {
         DeclaredPermission.verify(action)
         val resourceId = GrnParser.parse(grn, reader.type)
-        val resource = reader.findById(resourceId.value) ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+        // 아래 로그의 grn은 파서를 통과한 값이라 줄바꿈 같은 문자가 들어갈 수 없다
+        val resource =
+            reader.findById(resourceId.value)
+                ?: denyAsNotFound(actor, action, grn, DenialReason.RESOURCE_NOT_FOUND)
         // 요청 GRN의 소유자 칸은 믿지 않는다. DB 값으로 다시 만든 GRN과 통째로 같아야 한다
         if (GrnParser.format(resource.owner.id, resource.id) != grn) {
-            throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+            denyAsNotFound(actor, action, grn, DenialReason.OWNER_MISMATCH)
         }
         val decision = policy.decide(actor, resource.owner, action)
-        if (decision == Decision.AllowAsAdmin) {
-            auditLogger.record(actor, action, grn, decision)
+        when (decision) {
+            Decision.Allow -> Unit
+            Decision.AllowAsAdmin -> auditLogger.record(actor, action, grn, decision)
+            Decision.NotFound -> auditLogger.recordDenial(actor, action, grn, decision, DenialReason.NO_RELATION)
+            is Decision.Forbidden -> auditLogger.recordDenial(actor, action, grn, decision, DenialReason.ROLE_LACKS_ACTION)
+            Decision.TeamNotApproved -> auditLogger.recordDenial(actor, action, grn, decision, DenialReason.TEAM_NOT_APPROVED)
         }
         decision.throwIfDenied()
         return resource
@@ -67,9 +74,21 @@ class ServiceResourceLoader(
     ): List<T> {
         if (owner != null) {
             val visibleOwners = policy.visibleOwners(actor)
-            if (visibleOwners != null && owner !in visibleOwners) throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+            if (visibleOwners != null && owner !in visibleOwners) {
+                denyAsNotFound(actor, Action.VIEW, "list:${reader.type.prefix}:${owner.id}", DenialReason.NO_RELATION)
+            }
         }
         val visible = listVisible(actor, reader)
         return if (owner == null) visible else visible.filter { it.owner == owner }
+    }
+
+    private fun denyAsNotFound(
+        actor: Actor,
+        action: Action,
+        target: String,
+        reason: DenialReason,
+    ): Nothing {
+        auditLogger.recordDenial(actor, action, target, Decision.NotFound, reason)
+        throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
     }
 }
