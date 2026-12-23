@@ -1,6 +1,17 @@
 spring:
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:false}
   application:
     name: GSMSV-Server-V2
+app:
+  mail:
+    from: ${MAIL_FROM}
   servlet:
     multipart:
       # 모든 업로드 API에 같은 한도다. 가장 큰 업로드(압축 파일 배포)에 맞춘다.
