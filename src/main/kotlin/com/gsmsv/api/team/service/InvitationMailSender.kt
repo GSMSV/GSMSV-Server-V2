@@ -27,7 +27,7 @@ class SmtpInvitationMailSender(
                 setFrom(from)
                 setTo(email)
                 subject = "GSMSV 팀 초대"
-                text = "팀 초대를 수락하려면 다음 링크를 여세요: $webUrl/team/invitations/accept?token=$token"
+                text = "팀 초대를 수락하려면 다음 링크를 여세요: $webUrl/teams/invitations/accept?token=$token"
             }
         javaMailSender.send(message)
     }
