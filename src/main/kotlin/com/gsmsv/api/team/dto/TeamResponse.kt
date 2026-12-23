@@ -46,10 +46,11 @@ data class TeamQuotaResponse(
     val vm: VmQuotaResponse,
 )
 
+/** 칸 이름은 `_gb`지만 값은 GiB다 (Contracts-V2 `policies/quota.md` 5장) */
 data class VmQuotaResponse(
     val vcpu: QuotaUsageResponse,
-    val ramGib: QuotaUsageResponse,
-    val ssdGib: QuotaUsageResponse,
+    val ramGb: QuotaUsageResponse,
+    val ssdGb: QuotaUsageResponse,
 )
 
 data class QuotaUsageResponse(
