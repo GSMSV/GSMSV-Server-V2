@@ -1,7 +1,7 @@
 # 로컬 개발 전용 DB. 여기 계정은 로컬에서만 쓰는 값이고 운영 값과 무관하다
 services:
   postgres:
-    image: 'postgres:18'
+    image: 'postgres:19'
     environment:
       - 'POSTGRES_DB=gsmsv'
       - 'POSTGRES_USER=gsmsv'
