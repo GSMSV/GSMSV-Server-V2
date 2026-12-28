@@ -6,6 +6,9 @@ import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.response.Cursor
 import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.infra.network.FakeNetworkInfraClient
+import com.gsmsv.api.infra.network.FirewallSyncResult
+import com.gsmsv.api.infra.network.NetworkInfraClient
+import com.gsmsv.api.infra.network.VmFirewallRule
 import com.gsmsv.api.network.domain.FirewallAction
 import com.gsmsv.api.network.domain.FirewallDirection
 import com.gsmsv.api.network.domain.FirewallProtocol
@@ -24,6 +27,7 @@ import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class FirewallRuleServiceTest {
@@ -74,6 +78,75 @@ class FirewallRuleServiceTest {
 
         assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, exception.errorCode)
         verify { store.revertAdd(added) }
+    }
+
+    @Test
+    fun `추가가 일부만 반영되고 실패하면 되돌린 상태를 다시 보내 Infra를 DB와 맞춘다`() {
+        val vm = activeVm()
+        val existing = rule("fwrule-aaaaaaaa")
+        val added = rule("fwrule-bbbbbbbb")
+        val saved = mutableListOf(existing, added)
+        every { store.add(vm.id, any(), any()) } returns
+            AddedFirewallRule(added, firewallCreated = false, state = FirewallState(true, saved.toList()))
+        every { store.revertAdd(any()) } answers { saved.remove(added) }
+        every { store.state(vm.id) } answers { FirewallState(true, saved.toList()) }
+        val failure = BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
+
+        val exception =
+            assertFailsWith<BusinessException> { serviceFailingWith(failure).create(vm, CreateFirewallRuleRequest()) }
+
+        assertSame(failure, exception)
+        assertEquals(2, infra.firewallSyncCalls.size)
+        assertEquals(listOf(existing.id), saved.map { it.id })
+        assertEquals(saved.map { it.id }, infra.currentFirewall(vm.id)?.rules?.map { it.id })
+    }
+
+    @Test
+    fun `삭제가 일부만 반영되고 실패하면 지우지 않은 상태를 다시 보내 Infra를 DB와 맞춘다`() {
+        val vm = activeVm()
+        val remaining = rule("fwrule-aaaaaaaa")
+        val target = rule("fwrule-bbbbbbbb")
+        every { store.state(vm.id, target.id) } returns FirewallState(true, listOf(remaining))
+        every { store.state(vm.id) } returns FirewallState(true, listOf(remaining, target))
+        val failure = BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
+
+        val exception = assertFailsWith<BusinessException> { serviceFailingWith(failure).delete(vm, target) }
+
+        assertSame(failure, exception)
+        assertEquals(2, infra.firewallSyncCalls.size)
+        assertEquals(listOf(remaining.id, target.id), infra.currentFirewall(vm.id)?.rules?.map { it.id })
+        verify(exactly = 0) { store.delete(any()) }
+    }
+
+    @Test
+    fun `되돌린 상태를 다시 보내는 호출은 한 번뿐이고 실패해도 처음 오류를 돌려준다`() {
+        val vm = activeVm()
+        val added = AddedFirewallRule(rule("fwrule-bbbbbbbb"), firewallCreated = true, state = FirewallState(true, emptyList()))
+        every { store.add(vm.id, any(), any()) } returns added
+        every { store.state(vm.id) } returns FirewallState(false, emptyList())
+        val first = BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
+
+        val exception =
+            assertFailsWith<BusinessException> {
+                serviceFailingWith(first, IllegalStateException("다시 보내기 실패")).create(vm, CreateFirewallRuleRequest())
+            }
+
+        assertSame(first, exception)
+        assertEquals(2, infra.firewallSyncCalls.size)
+        verify(exactly = 1) { store.revertAdd(added) }
+    }
+
+    @Test
+    fun `DB를 되돌리지 못해도 처음 오류를 돌려준다`() {
+        val vm = activeVm()
+        every { store.add(vm.id, any(), any()) } returns
+            AddedFirewallRule(rule("fwrule-bbbbbbbb"), firewallCreated = true, state = FirewallState(true, emptyList()))
+        every { store.revertAdd(any()) } throws IllegalStateException("되돌리기 실패")
+        val first = BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
+
+        val exception = assertFailsWith<BusinessException> { serviceFailingWith(first).create(vm, CreateFirewallRuleRequest()) }
+
+        assertSame(first, exception)
     }
 
     @Test
@@ -161,6 +234,27 @@ class FirewallRuleServiceTest {
         assertEquals(false, page.enabled)
         assertTrue(page.items.isEmpty())
         assertNull(page.nextCursor)
+    }
+
+    private fun serviceFailingWith(vararg failures: Exception) =
+        FirewallRuleService(store, syncLock, PartiallyFailingInfra(infra, failures.toList()))
+
+    /** 받은 상태가 적용됐는데도 실패로 답하는 Infra. [failures]를 앞에서부터 하나씩 던지고, 다 쓰면 성공한다 */
+    private class PartiallyFailingInfra(
+        private val applied: FakeNetworkInfraClient,
+        failures: List<Exception>,
+    ) : NetworkInfraClient by applied {
+        private val remainingFailures = ArrayDeque(failures)
+
+        override fun syncVmFirewall(
+            vmId: String,
+            enabled: Boolean,
+            rules: List<VmFirewallRule>,
+        ): FirewallSyncResult {
+            val result = applied.syncVmFirewall(vmId, enabled, rules)
+            remainingFailures.removeFirstOrNull()?.let { throw it }
+            return result
+        }
     }
 
     private fun vm(): Vm =

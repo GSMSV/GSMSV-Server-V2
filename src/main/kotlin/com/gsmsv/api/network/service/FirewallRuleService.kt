@@ -14,14 +14,17 @@ import com.gsmsv.api.network.dto.FirewallRulePageResponse
 import com.gsmsv.api.network.dto.FirewallRuleResponse
 import com.gsmsv.api.network.repository.FirewallSyncLock
 import com.gsmsv.api.vm.domain.Vm
+import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
+
+private val log = KotlinLogging.logger {}
 
 /**
  * VM 방화벽 규칙 목록·추가·삭제 (5.14~5.16). 로더가 돌려준 [Vm]과 [FirewallRule]을 받으므로 권한 판단은 끝난 상태다.
  *
  * 추가·삭제는 VM마다 차례 잠금([FirewallSyncLock]) 안에서 DB를 바꾸고 원하는 상태 전체를 Go에 보낸다 (내부 API 규약 4.1).
  * DB 트랜잭션 안에서 Go를 부르지 않는다(규약 7장·11장). 그래서 DB 작업은 [FirewallRuleStore]의 짧은 트랜잭션으로 끝내고,
- * Go 반영에 실패하면 DB를 바꾸기 전으로 직접 되돌린 뒤 그 오류(503)를 돌려준다.
+ * Go 반영에 실패하면 DB를 바꾸기 전으로 직접 되돌리고, 그 상태를 Go에 한 번 더 보낸 뒤 처음 오류(503)를 돌려준다.
  */
 @Service
 class FirewallRuleService(
@@ -62,19 +65,14 @@ class FirewallRuleService(
         val spec = FirewallRuleSpec.of(request.action, request.direction, request.protocol, request.dport, request.source)
         return syncLock.withLock(vm.id) {
             val added = store.add(vm.id, spec, PER_VM_LIMIT)
-            try {
-                sync(vm.id, added.state)
-            } catch (e: Exception) {
-                // BusinessException 외의 오류로 반영이 실패해도 DB를 되돌려야 한다
-                store.revertAdd(added)
-                throw e
-            }
+            sync(vm.id, added.state, revert = { store.revertAdd(added) })
             CreateFirewallRuleResponse(added.rule.id)
         }
     }
 
     /**
-     * 지울 규칙을 뺀 상태를 Go에 먼저 반영하고 DB에서 지운다 (5.16). 반영에 실패하면 DB는 그대로다. 방화벽은 켠 채로 둔다.
+     * 지울 규칙을 뺀 상태를 Go에 먼저 반영하고 DB에서 지운다 (5.16). 반영에 실패하면 DB는 그대로고, 그 상태를 Go에 다시 보낸다.
+     * 방화벽은 켠 채로 둔다.
      *
      * @throws com.gsmsv.api.global.exception.BusinessException 반영 실패는 503 `UPSTREAM_UNAVAILABLE`
      */
@@ -93,7 +91,40 @@ class FirewallRuleService(
         store.removeAll(vm.id)
     }
 
+    /**
+     * [state]를 Go에 반영한다. 실패하면 [revert]로 DB를 되돌리고 DB에 남은 상태를 한 번 더 보낸 뒤 처음 오류를 그대로 던진다.
+     *
+     * 가상화 서버는 규칙을 한 개씩 바꾸므로 실패해도 일부가 적용됐을 수 있다 (`syncVmFirewall`).
+     * 다시 보내지 않으면 목록에 없는 규칙이 걸려 있거나 목록에 있는 규칙이 빠진 채로 남는다.
+     */
     private fun sync(
+        vmId: String,
+        state: FirewallState,
+        revert: () -> Unit = {},
+    ) {
+        try {
+            send(vmId, state)
+        } catch (e: Exception) {
+            // BusinessException 외의 오류로 반영이 실패해도 DB를 되돌려야 한다
+            restore(vmId, revert)
+            throw e
+        }
+    }
+
+    /** 여기서 난 오류는 사용자에게 줄 처음 오류를 가리지 않도록 로그로만 남긴다 */
+    private fun restore(
+        vmId: String,
+        revert: () -> Unit,
+    ) {
+        try {
+            revert()
+            send(vmId, store.state(vmId))
+        } catch (e: Exception) {
+            log.warn(e) { "반영에 실패한 방화벽을 되돌린 상태로 다시 맞추지 못했다: vmId=$vmId" }
+        }
+    }
+
+    private fun send(
         vmId: String,
         state: FirewallState,
     ) {
