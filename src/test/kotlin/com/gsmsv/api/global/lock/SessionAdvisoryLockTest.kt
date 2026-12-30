@@ -1,5 +1,7 @@
 package com.gsmsv.api.global.lock
 
+import com.gsmsv.api.global.exception.BusinessException
+import com.gsmsv.api.global.exception.ErrorCode
 import com.zaxxer.hikari.HikariDataSource
 import io.mockk.every
 import io.mockk.mockk
@@ -10,6 +12,7 @@ import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.SQLException
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -97,6 +100,76 @@ class SessionAdvisoryLockTest {
     }
 
     @Test
+    fun `같은 키를 기다리는 요청은 연결을 잡지 않아 다른 키를 막지 않는다`() {
+        // 풀 4개면 잠금용 연결은 2개다. 같은 키의 요청이 셋이어도 연결은 하나만 쓴다
+        val hikari = mockk<HikariDataSource> { every { maximumPoolSize } returns 4 }
+        val dataSource = hikariDataSource(connection(statement()), hikari)
+        val lock = SessionAdvisoryLock(dataSource)
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val done = AtomicInteger()
+        val routes =
+            List(3) {
+                thread {
+                    lock.withLock(ROUTES) {
+                        held.countDown()
+                        release.await(5, TimeUnit.SECONDS)
+                        done.incrementAndGet()
+                    }
+                }
+            }
+        assertTrue(held.await(5, TimeUnit.SECONDS))
+        waitUntilBlocked(routes)
+
+        assertEquals("끝", lock.withLock(KEY) { "끝" })
+        verify(exactly = 2) { dataSource.connection }
+
+        release.countDown()
+        routes.forEach { it.join(5_000) }
+        assertEquals(3, done.get())
+    }
+
+    @Test
+    fun `제한 시간 안에 차례가 오지 않으면 작업하지 않고 503이고 그 뒤 요청은 다시 잡는다`() {
+        // 풀 2개면 잠금용 연결은 1개다. 같은 키는 차례에서, 다른 키는 연결 수 제한에서 기다리다 끝난다
+        val hikari = mockk<HikariDataSource> { every { maximumPoolSize } returns 2 }
+        val lock = SessionAdvisoryLock(hikariDataSource(connection(statement()), hikari), Duration.ofMillis(100))
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder =
+            thread {
+                lock.withLock(ROUTES) {
+                    held.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                }
+            }
+        assertTrue(held.await(5, TimeUnit.SECONDS))
+        var ran = false
+
+        val errors = listOf(ROUTES, KEY).map { key -> assertFailsWith<BusinessException> { lock.withLock(key) { ran = true } } }
+
+        assertEquals(listOf(ErrorCode.UPSTREAM_UNAVAILABLE, ErrorCode.UPSTREAM_UNAVAILABLE), errors.map { it.errorCode })
+        assertFalse(ran)
+        release.countDown()
+        holder.join(5_000)
+        assertEquals(1, lock.withLock(ROUTES) { 1 })
+    }
+
+    @Test
+    fun `다른 서버가 쥔 잠금을 제한 시간까지 기다리다 취소되면 연결을 버리고 503이다`() {
+        val statement = statement()
+        every { statement.execute() } throws SQLException("canceling statement due to user request", "57014")
+        val connection = connection(statement)
+        val lock = SessionAdvisoryLock(plainDataSource(connection), Duration.ofSeconds(5))
+
+        val error = assertFailsWith<BusinessException> { lock.withLock(KEY) { } }
+
+        assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, error.errorCode)
+        verify { statement.queryTimeout = match { it in 1..5 } }
+        verify { connection.abort(any()) }
+    }
+
+    @Test
     fun `트랜잭션 안에서는 연결을 잡기 전에 거절한다`() {
         val dataSource = plainDataSource(connection(statement()))
         val lock = SessionAdvisoryLock(dataSource)
@@ -148,6 +221,15 @@ class SessionAdvisoryLockTest {
         verify(exactly = 1) { unlock.execute() }
     }
 
+    /** [threads] 중 하나는 작업 안에서, 나머지는 차례에서 모두 시간 제한을 두고 기다릴 때까지 기다린다 */
+    private fun waitUntilBlocked(threads: List<Thread>) {
+        val limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (threads.any { it.state != Thread.State.TIMED_WAITING }) {
+            check(System.nanoTime() < limit) { "요청이 기다리는 상태가 되지 않았다" }
+            Thread.sleep(10)
+        }
+    }
+
     private fun tryStatement(locked: Boolean): PreparedStatement =
         mockk(relaxed = true) {
             every { executeQuery() } returns
@@ -190,5 +272,6 @@ class SessionAdvisoryLockTest {
 
     private companion object {
         const val KEY = "network:firewall:vm-k3m9x2p7q4ta"
+        const val ROUTES = "network:https-routes"
     }
 }
