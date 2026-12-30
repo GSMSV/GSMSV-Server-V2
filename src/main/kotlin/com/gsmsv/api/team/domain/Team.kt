@@ -68,6 +68,9 @@ class Team(
         status = TeamStatus.PENDING
     }
 
+    val acceptsInvitations: Boolean
+        get() = status == TeamStatus.PENDING || status == TeamStatus.APPROVED
+
     val dissolutionRequestable: Boolean
         get() = status == TeamStatus.APPROVED || status == TeamStatus.REJECTED
 
