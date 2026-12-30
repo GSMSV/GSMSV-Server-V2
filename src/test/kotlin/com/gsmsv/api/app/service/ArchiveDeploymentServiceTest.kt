@@ -82,10 +82,16 @@ class ArchiveDeploymentServiceTest {
     }
 
     @Test
-    fun `GitHub 소스 서비스면 409 CONFLICT이고 파일을 저장하지 않는다`() {
+    fun `GitHub·이미지 소스 서비스면 409 SOURCE_TYPE_MISMATCH이고 파일을 저장하지 않는다`() {
         val github = AppService(SERVICE_ID, app, "웹", AppServiceType.WEB, AppServiceSource.Github("ghc-4p8w2k9m1xza", "owner/repo"))
 
-        assertErrorCode(ErrorCode.CONFLICT) { service.deploy(app, github, production.id, file("site.zip"), USER_ID) }
+        val image = AppService(SERVICE_ID, app, "웹", AppServiceType.WEB, AppServiceSource.Image("nginx:1.27"))
+
+        listOf(github to "github", image to "image").forEach { (target, actual) ->
+            val error = assertThrows<BusinessException> { service.deploy(app, target, production.id, file("site.zip"), USER_ID) }
+            assertEquals(ErrorCode.SOURCE_TYPE_MISMATCH, error.errorCode)
+            assertEquals(mapOf("expected" to listOf("archive"), "actual" to actual), error.details)
+        }
         verify(exactly = 0) { storage.write(any(), any()) }
     }
 

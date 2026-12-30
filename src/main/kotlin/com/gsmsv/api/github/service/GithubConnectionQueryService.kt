@@ -67,7 +67,7 @@ class GithubConnectionQueryService(
 
     /**
      * 다른 도메인(서비스 생성 등)이 GitHub 소스를 다시 확인할 때 쓴다 (app-service.yaml).
-     * 이 앱 소유자의 것이 아닌 연결, 그 연결로 볼 수 없는 저장소는 모두 404(있는지 드러내지 않는다), connected가 아니면 409 CONFLICT다.
+     * 이 앱 소유자의 것이 아닌 연결, 그 연결로 볼 수 없는 저장소는 모두 404(있는지 드러내지 않는다), connected가 아니면 409 GITHUB_CONNECTION_NOT_READY다.
      */
     @Transactional(readOnly = true)
     fun verifyForService(
@@ -105,10 +105,13 @@ class GithubConnectionQueryService(
         return requireConnectedInstallation(connection)
     }
 
-    /** `connected`가 아니면 409 CONFLICT (app-service.yaml의 "연결이 connected가 아니면 CONFLICT" 선례와 같다) */
+    /** `connected`가 아니면 409 GITHUB_CONNECTION_NOT_READY (github.yaml·app-service.yaml·app-deployment.yaml) */
     private fun requireConnectedInstallation(connection: GithubConnection): String {
         if (connection.status != GithubConnectionStatus.CONNECTED) {
-            throw BusinessException(ErrorCode.CONFLICT, message = "GitHub 연결이 연결된 상태가 아닙니다.")
+            throw BusinessException(
+                ErrorCode.GITHUB_CONNECTION_NOT_READY,
+                details = mapOf("connection_id" to connection.id, "status" to connection.status.value),
+            )
         }
         return requireNotNull(connection.installationId) { "connected 연결에는 installationId가 있어야 합니다." }
     }

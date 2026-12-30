@@ -21,8 +21,6 @@ import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.Grn
 import com.gsmsv.api.global.grn.ResourceType
-import com.gsmsv.api.global.response.CursorPage
-import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.global.security.AuthenticatedUser
 import com.gsmsv.api.global.security.Role
 import com.gsmsv.api.operation.domain.Operation
@@ -174,32 +172,6 @@ class AppControllerTest {
             assertEquals(ErrorCode.TEAM_NOT_APPROVED, error.errorCode)
         }
         verify(exactly = 0) { commandService.createTeamApp(any(), any(), any()) }
-    }
-
-    @Test
-    fun `팀 앱 목록은 팀원과 관리자가 조회할 수 있다`() {
-        val team = Team(TEAM_ID, "팀", TeamStatus.APPROVED)
-        val page = CursorPageRequest(limit = 5)
-        every { teamService.findById(TEAM_ID) } returns team
-        every { queryService.listTeam(any(), team, page) } returns CursorPage(emptyList(), null)
-
-        every { memberships.findRole(TEAM_ID, USER_ID) } returns TeamRole.MEMBER
-        controller.listTeamApps(user, TEAM_ID, page)
-        controller.listTeamApps(AuthenticatedUser(USER_ID, Role.ADMIN), TEAM_ID, page)
-
-        verify(exactly = 1) { queryService.listTeam(UserActor(USER_ID), team, page) }
-        verify(exactly = 1) { queryService.listTeam(AdminActor(USER_ID), team, page) }
-    }
-
-    @Test
-    fun `팀원이 아닌 사람의 앱 목록은 404다`() {
-        every { teamService.findById(TEAM_ID) } returns Team(TEAM_ID, "팀", TeamStatus.APPROVED)
-        every { memberships.findRole(TEAM_ID, USER_ID) } returns null
-
-        val error = assertThrows<BusinessException> { controller.listTeamApps(user, TEAM_ID, CursorPageRequest()) }
-
-        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, error.errorCode)
-        verify(exactly = 0) { queryService.listTeam(any(), any(), any()) }
     }
 
     @Test

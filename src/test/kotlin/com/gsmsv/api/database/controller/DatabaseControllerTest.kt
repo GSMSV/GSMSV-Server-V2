@@ -2,7 +2,6 @@ package com.gsmsv.api.database.controller
 
 import com.gsmsv.api.database.domain.Database
 import com.gsmsv.api.database.domain.DatabaseEngine
-import com.gsmsv.api.database.dto.CreatedByResponse
 import com.gsmsv.api.database.dto.DatabaseConnectionResponse
 import com.gsmsv.api.database.dto.DatabaseDetailStorageResponse
 import com.gsmsv.api.database.dto.DatabaseResponse
@@ -16,6 +15,7 @@ import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.response.CreatedByResponse
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.OwnerResponse
 import com.gsmsv.api.support.ApiWebMvcTest
@@ -24,6 +24,7 @@ import com.gsmsv.api.support.bearer
 import com.ninjasquad.springmockk.MockkBean
 import io.mockk.every
 import io.mockk.slot
+import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.web.servlet.MockMvc
@@ -149,6 +150,39 @@ class DatabaseControllerTest(
                 jsonPath("$.storage.owner_limit_gb") { value(1.0) }
                 jsonPath("$.created_by.name") { value("홍길동") }
                 jsonPath("$.permissions.delete") { value(true) }
+            }
+    }
+
+    @Test
+    fun `만든 사람을 보일 수 없는 DB 상세는 created_by가 null로 나간다`() {
+        val database =
+            Database.create("db-k3m9x2p7q4ta", "주문 서비스 DB", Owner.User(ME), DatabaseEngine.MYSQL, ME, Instant.parse("2027-02-28T00:00:00Z"))
+        every { loader.load(UserActor(ME), GRN, Action.VIEW, reader) } returns database
+        every { databaseApiService.get(UserActor(ME), database) } returns
+            DatabaseResponse(
+                grn = GRN,
+                id = "db-k3m9x2p7q4ta",
+                name = "주문 서비스 DB",
+                owner = OwnerResponse.of(Owner.User(ME), "홍길동"),
+                engine = "mysql",
+                isolation = "shared",
+                status = "active",
+                writeLocked = false,
+                connection = DatabaseConnectionResponse("db.example.com", 3306, "db-k3m9x2p7q4ta", "db-k3m9x2p7q4ta", true),
+                storage = DatabaseDetailStorageResponse(0.12, 0.4, 1.0),
+                maxConnections = 10,
+                createdBy = null,
+                createdAt = Instant.parse("2026-11-01T09:00:00Z"),
+                updatedAt = Instant.parse("2026-11-01T09:00:00Z"),
+                expiresAt = Instant.parse("2027-02-28T00:00:00Z"),
+                permissions = mapOf("delete" to true),
+            )
+
+        mockMvc
+            .get("/api/v2/databases/$GRN") { bearer(tokens.user(ME)) }
+            .andExpect {
+                status { isOk() }
+                content { string(containsString(""""created_by":null""")) }
             }
     }
 
