@@ -218,7 +218,8 @@ class NetworkSyncIntegrationTest
                         createdBy = userId,
                         expiresAt = Instant.now().plusSeconds(3600),
                     ).also {
-                        it.markActive("192.0.2.23")
+                        // 내부 IP는 VM끼리 겹칠 수 없다 (uq_vms_internal_ip)
+                        it.markActive("192.0.2.${22 + vmIds.size}")
                         change(it)
                     },
             )
