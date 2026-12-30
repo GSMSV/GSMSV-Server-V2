@@ -55,9 +55,9 @@ class VmMetricsService(
             at = sample.at,
             cpuPercent = sample.cpuPercent,
             memoryMb = sample.memoryMb,
-            netInBps = sample.netInBps,
-            netOutBps = sample.netOutBps,
-            diskReadBps = sample.diskReadBps,
-            diskWriteBps = sample.diskWriteBps,
+            netInBytesPerSec = sample.netInBps,
+            netOutBytesPerSec = sample.netOutBps,
+            diskReadBytesPerSec = sample.diskReadBps,
+            diskWriteBytesPerSec = sample.diskWriteBps,
         )
 }

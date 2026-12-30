@@ -34,10 +34,10 @@ class VmMetricsServiceTest {
         assertEquals(SAMPLE.at, point.at)
         assertEquals(3.1, point.cpuPercent)
         assertEquals(1650.0, point.memoryMb)
-        assertEquals(12000.0, point.netInBps)
-        assertEquals(8000.0, point.netOutBps)
-        assertEquals(0.0, point.diskReadBps)
-        assertEquals(4096.0, point.diskWriteBps)
+        assertEquals(12000.0, point.netInBytesPerSec)
+        assertEquals(8000.0, point.netOutBytesPerSec)
+        assertEquals(0.0, point.diskReadBytesPerSec)
+        assertEquals(4096.0, point.diskWriteBytesPerSec)
         assertNull(response.points[1].cpuPercent)
     }
 

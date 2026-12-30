@@ -213,10 +213,10 @@ class VmControllerTest(
             jsonPath("$.points[0].at") { value("2026-11-24T09:00:00Z") }
             jsonPath("$.points[0].cpu_percent") { value(3.1) }
             jsonPath("$.points[0].memory_mb") { value(1650.0) }
-            jsonPath("$.points[0].net_in_bps") { value(12000.0) }
-            jsonPath("$.points[0].net_out_bps") { value(8000.0) }
-            jsonPath("$.points[0].disk_read_bps") { value(0.0) }
-            jsonPath("$.points[0].disk_write_bps") { value(4096.0) }
+            jsonPath("$.points[0].net_in_bytes_per_sec") { value(12000.0) }
+            jsonPath("$.points[0].net_out_bytes_per_sec") { value(8000.0) }
+            jsonPath("$.points[0].disk_read_bytes_per_sec") { value(0.0) }
+            jsonPath("$.points[0].disk_write_bytes_per_sec") { value(4096.0) }
             jsonPath("$.points[1].cpu_percent") { value(null) }
         }
         mockMvc.get("/api/v2/vms/$GRN/metrics").andExpect { status { isUnauthorized() } }
