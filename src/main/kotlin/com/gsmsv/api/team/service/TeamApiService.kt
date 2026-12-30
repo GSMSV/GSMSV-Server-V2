@@ -131,8 +131,8 @@ class TeamApiService(
             vm =
                 VmQuotaResponse(
                     vcpu = QuotaUsageResponse(used = usage.vcpu, limit = quotaProperties.team.vcpu),
-                    ramGib = QuotaUsageResponse(used = usage.ramGib, limit = quotaProperties.team.ramGib),
-                    ssdGib = QuotaUsageResponse(used = usage.ssdGib, limit = quotaProperties.team.ssdGib),
+                    ramGb = QuotaUsageResponse(used = usage.ramGib, limit = quotaProperties.team.ramGib),
+                    ssdGb = QuotaUsageResponse(used = usage.ssdGib, limit = quotaProperties.team.ssdGib),
                 ),
         )
     }

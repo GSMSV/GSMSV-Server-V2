@@ -13,12 +13,21 @@ import com.gsmsv.api.infra.vm.VmPower
 import com.gsmsv.api.network.dto.DomainLimits
 import com.gsmsv.api.network.dto.DomainListResponse
 import com.gsmsv.api.network.dto.DomainResponse
+import com.gsmsv.api.network.dto.FirewallRuleLimits
+import com.gsmsv.api.network.dto.FirewallRulePageResponse
+import com.gsmsv.api.network.dto.FirewallRuleResponse
+import com.gsmsv.api.network.dto.PortForwardLimits
+import com.gsmsv.api.network.dto.PortForwardListResponse
+import com.gsmsv.api.network.dto.PortForwardResponse
 import com.gsmsv.api.network.service.DomainService
+import com.gsmsv.api.network.service.FirewallRuleService
+import com.gsmsv.api.network.service.PortForwardService
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.service.TeamService
 import com.gsmsv.api.user.dto.UserSummary
 import com.gsmsv.api.user.service.UserService
 import com.gsmsv.api.vm.domain.Vm
+import com.gsmsv.api.vm.dto.VmSshResponse
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -38,8 +47,22 @@ class VmQueryServiceTest {
     private val users = mockk<UserService>()
     private val teams = mockk<TeamService>()
     private val domains = mockk<DomainService>()
+    private val portForwards = mockk<PortForwardService>()
+    private val firewallRules = mockk<FirewallRuleService>()
     private val vmInfraClient = mockk<VmInfraClient>()
-    private val service = VmQueryService(loader, reader, permissions, liveStatus, users, teams, domains, vmInfraClient)
+    private val service =
+        VmQueryService(
+            loader,
+            reader,
+            permissions,
+            liveStatus,
+            users,
+            teams,
+            domains,
+            portForwards,
+            firewallRules,
+            vmInfraClient,
+        )
     private val actor = UserActor(USER_ID)
 
     @Test
@@ -108,6 +131,7 @@ class VmQueryServiceTest {
         every { liveStatus.read(vm) } returns VmLiveStatus.UNKNOWN
         val domain = DomainResponse("domain-4k8m2q9t", "order-api", "https://order-api.example.com", 8080, "synced")
         every { domains.list(vm) } returns DomainListResponse(listOf(domain), DomainLimits(perVm = 2))
+        stubNetwork(vm, listOf(SSH_PORT, CUSTOM_PORT), listOf(FIREWALL_RULE))
         every { vmInfraClient.getVm(vm.id) } returns null
 
         val detail = service.get(actor, vm)
@@ -118,11 +142,40 @@ class VmQueryServiceTest {
         assertEquals("unknown", detail.powerState)
         assertNull(detail.usage)
         assertEquals(listOf(domain), detail.domains)
-        assertTrue(detail.snapshots.isEmpty() && detail.portForwards.isEmpty() && detail.firewallRules.isEmpty())
-        assertNull(detail.ssh)
+        assertEquals(listOf(SSH_PORT, CUSTOM_PORT), detail.portForwards)
+        assertEquals(listOf(FIREWALL_RULE), detail.firewallRules)
+        assertEquals(VmSshResponse("ubuntu", "vm.example.com", 20022, "ssh ubuntu@vm.example.com -p 20022"), detail.ssh)
+        assertTrue(detail.snapshots.isEmpty())
         assertEquals(11, actions.captured.size)
         assertEquals(Action.VIEW, actions.captured.first())
         assertFalse(detail.restartRequired)
+    }
+
+    @Test
+    fun `SSH 포트포워딩이 없으면 내부 포트 22인 커스텀 포트가 있어도 ssh는 null이다`() {
+        val vm = stubDetail()
+        val custom = CUSTOM_PORT.copy(internalPort = 22)
+        stubNetwork(vm, listOf(custom), emptyList())
+        every { vmInfraClient.getVm(vm.id) } returns null
+
+        val detail = service.get(actor, vm)
+
+        assertNull(detail.ssh)
+        assertEquals(listOf(custom), detail.portForwards)
+    }
+
+    @Test
+    fun `상세는 방화벽 규칙을 VM당 한도까지 한 번에 읽는다`() {
+        val vm = stubDetail()
+        val page = slot<CursorPageRequest>()
+        every { firewallRules.list(vm, capture(page)) } returns
+            FirewallRulePageResponse(enabled = true, items = emptyList(), limits = FirewallRuleLimits(20), nextCursor = null)
+        every { vmInfraClient.getVm(vm.id) } returns null
+
+        service.get(actor, vm)
+
+        assertNull(page.captured.cursor)
+        assertTrue(page.captured.limit >= FirewallRuleService.PER_VM_LIMIT)
     }
 
     @Test
@@ -146,7 +199,18 @@ class VmQueryServiceTest {
         stubNamesAndPermissions()
         every { liveStatus.read(vm) } returns RUNNING
         every { domains.list(vm) } returns DomainListResponse(emptyList(), DomainLimits(perVm = 2))
+        stubNetwork(vm, emptyList(), emptyList())
         return vm
+    }
+
+    private fun stubNetwork(
+        vm: Vm,
+        ports: List<PortForwardResponse>,
+        rules: List<FirewallRuleResponse>,
+    ) {
+        every { portForwards.list(vm) } returns PortForwardListResponse(ports, "vm.example.com", PortForwardLimits(custom = 30))
+        every { firewallRules.list(vm, any()) } returns
+            FirewallRulePageResponse(enabled = true, items = rules, limits = FirewallRuleLimits(20), nextCursor = null)
     }
 
     private fun infraState(
@@ -196,6 +260,9 @@ class VmQueryServiceTest {
     private companion object {
         const val USER_ID = "user-a1b2c3d4e5f6"
         const val TEAM_ID = "team-4p8w2k9m1xza"
+        val SSH_PORT = PortForwardResponse("port-5q8w3n7z", "ssh", 20022, 22, "tcp", null, null)
+        val CUSTOM_PORT = PortForwardResponse("port-6r9x4p8a", "custom", 30080, 8080, "tcp", "203.0.113.0/24", "개발용")
+        val FIREWALL_RULE = FirewallRuleResponse("fwrule-7s2y5q9b", "accept", "in", "tcp", "8080", null)
         val RUNNING =
             VmLiveStatus(VmPowerState.RUNNING, VmLiveState(VmPower.RUNNING, cpuPercent = 12.5, memoryPercent = 40.0, uptimeSec = 60))
     }
