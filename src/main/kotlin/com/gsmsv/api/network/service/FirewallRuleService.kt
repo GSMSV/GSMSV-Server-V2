@@ -118,6 +118,11 @@ class FirewallRuleService(
     ) {
         try {
             revert()
+        } catch (e: Exception) {
+            log.error(e) { "반영에 실패한 방화벽 규칙을 DB에서 되돌리지 못했다: vmId=$vmId" }
+        }
+        // 되돌리지 못해 규칙이 DB에 남았어도 보낸다. DB에 있는 그대로 맞춰야 사용자가 목록에서 보고 지울 수 있다
+        try {
             send(vmId, store.state(vmId))
         } catch (e: Exception) {
             log.warn(e) { "반영에 실패한 방화벽을 되돌린 상태로 다시 맞추지 못했다: vmId=$vmId" }

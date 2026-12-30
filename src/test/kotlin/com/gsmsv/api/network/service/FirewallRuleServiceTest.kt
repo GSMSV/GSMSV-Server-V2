@@ -137,16 +137,20 @@ class FirewallRuleServiceTest {
     }
 
     @Test
-    fun `DB를 되돌리지 못해도 처음 오류를 돌려준다`() {
+    fun `DB를 되돌리지 못해도 DB에 남은 상태를 다시 보내고 처음 오류를 돌려준다`() {
         val vm = activeVm()
+        val remaining = FirewallState(true, listOf(rule("fwrule-aaaaaaaa"), rule("fwrule-bbbbbbbb")))
         every { store.add(vm.id, any(), any()) } returns
-            AddedFirewallRule(rule("fwrule-bbbbbbbb"), firewallCreated = true, state = FirewallState(true, emptyList()))
+            AddedFirewallRule(remaining.rules.last(), firewallCreated = false, state = remaining)
         every { store.revertAdd(any()) } throws IllegalStateException("되돌리기 실패")
+        every { store.state(vm.id) } returns remaining
         val first = BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
 
         val exception = assertFailsWith<BusinessException> { serviceFailingWith(first).create(vm, CreateFirewallRuleRequest()) }
 
         assertSame(first, exception)
+        assertEquals(2, infra.firewallSyncCalls.size)
+        assertEquals(remaining.rules.map { it.id }, infra.currentFirewall(vm.id)?.rules?.map { it.id })
     }
 
     @Test
