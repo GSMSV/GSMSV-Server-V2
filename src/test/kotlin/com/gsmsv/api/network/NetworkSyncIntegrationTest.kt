@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
+import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
@@ -186,12 +187,21 @@ class NetworkSyncIntegrationTest
         @Test
         fun `재전송 기록은 한 행에 칸마다 따로 적는다`() {
             val at = Instant.parse("2026-12-01T00:00:00Z")
+            val clear = { JdbcTemplate(dataSource).update("DELETE FROM network_resync_state") }
 
-            stateRepository.recordFullSent(at)
+            clear()
+            assertEquals(NetworkResyncState(), stateRepository.find())
             stateRepository.recordBootHandled("boot-1")
-            stateRepository.recordBootHandled("boot-2")
+            assertEquals(NetworkResyncState("boot-1", null), stateRepository.find())
+            stateRepository.recordFullSent(at)
+            assertEquals(NetworkResyncState("boot-1", at), stateRepository.find())
 
-            assertEquals(NetworkResyncState("boot-2", at), stateRepository.find())
+            clear()
+            stateRepository.recordFullSent(at)
+            assertEquals(NetworkResyncState(null, at), stateRepository.find())
+            stateRepository.recordFullSent(at.plusSeconds(1))
+            stateRepository.recordBootHandled("boot-2")
+            assertEquals(NetworkResyncState("boot-2", at.plusSeconds(1)), stateRepository.find())
         }
 
         private fun saveActiveVm(change: (Vm) -> Unit = {}): Vm {
