@@ -4,6 +4,8 @@ package com.gsmsv.api.auth.domain
 data class LoginState(
     val redirect: String,
     val codeVerifier: String = "",
+    val userId: String? = null,
+    val connectionProvider: String? = null,
 )
 
 /** 소모한 임시 코드. [userId]의 로그인이고, [redirect]는 1.3 응답으로 돌려준다 */

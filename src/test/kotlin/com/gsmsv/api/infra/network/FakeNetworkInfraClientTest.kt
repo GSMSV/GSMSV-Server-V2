@@ -45,6 +45,19 @@ class FakeNetworkInfraClientTest {
     }
 
     @Test
+    fun `VM별로 마지막에 받은 방화벽 상태를 기억하고 추가·삭제 개수를 계산한다`() {
+        val a = VmFirewallRule("fwrule-7m3k9p2x", "accept", "in", "tcp", "80")
+        val b = VmFirewallRule("fwrule-9c3v5b7x", "drop", "in", "icmp")
+        fake.syncVmFirewall("vm-abcd1234", true, listOf(a))
+
+        val result = fake.syncVmFirewall("vm-abcd1234", true, listOf(b))
+
+        assertEquals(FirewallSyncResult(applied = true, added = 1, removed = 1), result)
+        assertEquals(listOf(b), fake.currentFirewall("vm-abcd1234")?.rules)
+        assertEquals(null, fake.currentFirewall("vm-other1234"))
+    }
+
+    @Test
     fun `지정한 오류로 실패시킬 수 있다`() {
         fake.failWith(BusinessException(ErrorCode.GATEWAY_SYNC_FAILED))
 

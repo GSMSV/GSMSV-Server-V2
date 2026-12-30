@@ -13,7 +13,20 @@ object IdParser {
     private val TEAM_ID = Regex("^${IdPattern.TEAM_PREFIX}-${IdPattern.LONG}$")
     private val NOTIFICATION_ID = Regex("^${IdPattern.NOTIFICATION_PREFIX}-${IdPattern.SHORT}$")
     private val INVITATION_ID = Regex("^inv-${IdPattern.LONG}$")
+    private val TEAM_MEMBER_ID = Regex("^${IdPattern.TEAM_MEMBER_PREFIX}-${IdPattern.LONG}$")
+    private val OPERATION_ID = Regex("^${IdPattern.OPERATION_PREFIX}-${IdPattern.LONG}$")
+    private val GITHUB_CONNECTION_ID = Regex("^${IdPattern.GITHUB_CONNECTION_PREFIX}-${IdPattern.LONG}$")
     private val SUB_RESOURCE_ID = Regex("^(${IdPattern.SUB_RESOURCE_PREFIXES})-${IdPattern.SHORT}$")
+    private val SERVICE_RESOURCE_IDS = ResourceType.entries.associateWith { Regex("^${it.prefix}-${IdPattern.LONG}$") }
+
+    /**
+     * [id]가 [type] 서비스 자원 id(`{접두사}-` + 12자)의 형식인지만 본다. 요청 값 검사가 아니라,
+     * Proxmox VM 이름처럼 id일 수도 아닐 수도 있는 값을 가를 때 쓴다 (관리자 노드별 VM 목록 11.15)
+     */
+    fun isServiceResourceId(
+        id: String,
+        type: ResourceType,
+    ): Boolean = SERVICE_RESOURCE_IDS.getValue(type).matches(id)
 
     /** @throws BusinessException 형식이 맞지 않으면 [ErrorCode.INVALID_RESOURCE_ID] */
     fun requireUserId(id: String): String = id.also { if (!USER_ID.matches(it)) throw invalid() }
@@ -23,8 +36,17 @@ object IdParser {
 
     fun requireInvitationId(id: String): String = id.also { if (!INVITATION_ID.matches(it)) throw invalid() }
 
+    /** 멤버십 id(`mbr-` + 12자). @throws BusinessException 형식이 맞지 않으면 [ErrorCode.INVALID_RESOURCE_ID] */
+    fun requireTeamMemberId(id: String): String = id.also { if (!TEAM_MEMBER_ID.matches(it)) throw invalid() }
+
     /** 알림 id(`ntf-` + 8자). @throws BusinessException 형식이 맞지 않으면 [ErrorCode.INVALID_RESOURCE_ID] */
     fun requireNotificationId(id: String): String = id.also { if (!NOTIFICATION_ID.matches(it)) throw invalid() }
+
+    /** operation id(`op-` + 12자). @throws BusinessException 형식이 맞지 않으면 [ErrorCode.INVALID_RESOURCE_ID] */
+    fun requireOperationId(id: String): String = id.also { if (!OPERATION_ID.matches(it)) throw invalid() }
+
+    /** GitHub 연결 id(`ghc-` + 12자). @throws BusinessException 형식이 맞지 않으면 [ErrorCode.INVALID_RESOURCE_ID] */
+    fun requireGithubConnectionId(id: String): String = id.also { if (!GITHUB_CONNECTION_ID.matches(it)) throw invalid() }
 
     /** @throws BusinessException 형식이 맞지 않으면 [ErrorCode.INVALID_RESOURCE_ID] */
     fun parseSubResourceId(id: String): SubResourceId {

@@ -14,7 +14,6 @@ import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.team.config.SchoolEmailProperties
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.domain.TeamInvitation
-import com.gsmsv.api.team.domain.TeamStatus
 import com.gsmsv.api.team.dto.AcceptInvitationResponse
 import com.gsmsv.api.team.dto.InvitationResponse
 import com.gsmsv.api.team.dto.InvitationTeamResponse
@@ -42,13 +41,19 @@ class TeamInvitationService(
     private val schoolEmailProperties: SchoolEmailProperties,
 ) {
     @Transactional
+    fun cancelPendingForTeam(teamId: String) {
+        val now = Instant.now()
+        invitationRepository.findPendingByTeamIdForUpdate(teamId).forEach { it.cancel(now) }
+    }
+
+    @Transactional
     fun invite(
         actor: Actor,
         teamId: String,
         email: String,
     ) {
         val team = teamLoader.load(actor, teamId, Action.INVITE_MEMBER, teamService)
-        if (team.status == TeamStatus.REJECTED) throw BusinessException(ErrorCode.TEAM_NOT_APPROVED)
+        if (!team.acceptsInvitations) throw BusinessException(ErrorCode.TEAM_NOT_APPROVED)
         val normalizedEmail = email.trim().lowercase()
         validateEmail(normalizedEmail)
         if (userService.findByEmail(normalizedEmail)?.let { teamService.findRole(team.id, it.id) != null } == true) {
@@ -118,13 +123,17 @@ class TeamInvitationService(
         userId: String,
         token: String,
     ): AcceptInvitationResponse {
+        val tokenHash = hashToken(token)
+        val invitationSnapshot = invitationRepository.findByTokenHash(tokenHash) ?: throw BusinessException(ErrorCode.GONE)
+        val team = teamService.findByIdForUpdate(invitationSnapshot.teamId) ?: throw BusinessException(ErrorCode.GONE)
         val invitation =
-            invitationRepository.findByTokenHashForUpdate(hashToken(token))
+            invitationRepository.findByTokenHashForUpdate(tokenHash)
                 ?: throw BusinessException(ErrorCode.GONE)
         val now = Instant.now()
         if (invitation.acceptedAt != null || invitation.canceledAt != null || !invitation.expiresAt.isAfter(now)) {
             throw BusinessException(ErrorCode.GONE)
         }
+        if (!team.acceptsInvitations) throw BusinessException(ErrorCode.GONE)
 
         val user = userService.findById(userId) ?: throw BusinessException(ErrorCode.UNAUTHENTICATED)
         if (user.email.trim().lowercase() != invitation.email.trim().lowercase()) {
@@ -133,8 +142,6 @@ class TeamInvitationService(
         if (teamService.findRole(invitation.teamId, userId) != null) {
             throw BusinessException(ErrorCode.ALREADY_MEMBER)
         }
-        val team = teamService.findById(invitation.teamId) ?: throw BusinessException(ErrorCode.GONE)
-
         teamService.addMember(team.id, userId, TeamRole.MEMBER)
         invitation.accept(now)
         return AcceptInvitationResponse(InvitationTeamResponse(team.id, team.name))

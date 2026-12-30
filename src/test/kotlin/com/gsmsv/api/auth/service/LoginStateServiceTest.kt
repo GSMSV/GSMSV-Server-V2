@@ -64,6 +64,30 @@ class LoginStateServiceTest {
     }
 
     @Test
+    fun `계정 연결 state는 사용자와 provider에 묶어 5분 뒤 만료한다`() {
+        val stateHash = slot<String>()
+        val userId = slot<String>()
+        val provider = slot<String>()
+        val expiresAt = slot<Instant>()
+        val issuedState = slot<String>()
+        every {
+            repository.saveState(capture(stateHash), "/", "", capture(userId), capture(provider), now, capture(expiresAt))
+        } returns Unit
+
+        val authorizationUri =
+            service.issueConnectionState("user-0123456789ab", "GITHUB") { state ->
+                issuedState.captured = state
+                "https://github.test/?state=$state"
+            }
+
+        assertEquals("https://github.test/?state=${issuedState.captured}", authorizationUri)
+        assertEquals(LoginStateService.sha256(issuedState.captured), stateHash.captured)
+        assertEquals("user-0123456789ab", userId.captured)
+        assertEquals("GITHUB", provider.captured)
+        assertEquals(now.plusSeconds(300), expiresAt.captured)
+    }
+
+    @Test
     fun `발급할 때마다 다른 값이 나온다`() {
         assertNotEquals(service.issueState(null), service.issueState(null))
     }
@@ -105,6 +129,18 @@ class LoginStateServiceTest {
         every { repository.consumeState(any(), any()) } returns null
 
         assertEquals(ErrorCode.OAUTH_STATE_INVALID, assertFailsWith<BusinessException> { service.consumeState("x") }.errorCode)
+    }
+
+    @Test
+    fun `계정 연결 state를 소모하면 저장한 사용자와 provider만 허용한다`() {
+        val hash = LoginStateService.sha256("connection-state")
+        every { repository.consumeState(hash, now) } returns LoginState("/", userId = "user-0123456789ab", connectionProvider = "GITHUB")
+
+        assertEquals("user-0123456789ab", service.consumeConnectionState("connection-state", "GITHUB"))
+        assertEquals(
+            ErrorCode.OAUTH_STATE_INVALID,
+            assertFailsWith<BusinessException> { service.consumeConnectionState("connection-state", "DISCORD") }.errorCode,
+        )
     }
 
     @Test

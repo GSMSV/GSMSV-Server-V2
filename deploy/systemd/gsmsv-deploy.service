@@ -1,0 +1,13 @@
+[Unit]
+Description=GSMSV 새 이미지 확인·배포
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# User를 적어야 systemd가 HOME을 넘긴다. gh가 검증용 캐시를 HOME에 둔다
+User=root
+ExecStart=/usr/local/sbin/gsmsv-pull-deploy
+UMask=0077
+TimeoutStartSec=15min

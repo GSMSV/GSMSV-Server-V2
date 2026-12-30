@@ -2,7 +2,6 @@ package com.gsmsv.api.database.service
 
 import com.gsmsv.api.database.config.DatabaseProperties
 import com.gsmsv.api.database.domain.Database
-import com.gsmsv.api.database.dto.CreatedByResponse
 import com.gsmsv.api.database.dto.DatabaseConnectionResponse
 import com.gsmsv.api.database.dto.DatabaseDetailStorageResponse
 import com.gsmsv.api.database.dto.DatabaseResponse
@@ -14,6 +13,7 @@ import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.PermissionsResolver
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.response.CreatedByResponse
 import com.gsmsv.api.global.response.Cursor
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.CursorPageRequest
@@ -59,7 +59,7 @@ class DatabaseApiService(
         database: Database,
     ): DatabaseResponse {
         val owner = database.owner
-        val createdByName = userName(database.createdBy)
+        val createdByName = userService.findActiveNamesByIds(listOf(database.createdBy))[database.createdBy]
         return DatabaseResponse(
             grn = grnOf(database),
             id = database.id,
@@ -85,7 +85,7 @@ class DatabaseApiService(
                     ownerLimitGb = limitGib(owner),
                 ),
             maxConnections = database.maxConnections,
-            createdBy = CreatedByResponse(createdByName),
+            createdBy = CreatedByResponse.of(createdByName),
             createdAt = database.createdAt,
             updatedAt = database.updatedAt,
             expiresAt = database.expiresAt,
@@ -128,6 +128,13 @@ class DatabaseApiService(
     ): Boolean = database.createdAt < cursor.createdAt || (database.createdAt == cursor.createdAt && database.id < cursor.id)
 
     private companion object {
-        val PERMISSION_ACTIONS = listOf(Action.DELETE, Action.EXTEND, Action.VIEW_ACCESS_INFO, Action.ROTATE_PASSWORD)
+        val PERMISSION_ACTIONS =
+            listOf(
+                Action.DELETE,
+                Action.EXTEND,
+                Action.VIEW_ACCESS_INFO,
+                Action.ROTATE_PASSWORD,
+                Action.RESTORE_BACKUP,
+            )
     }
 }

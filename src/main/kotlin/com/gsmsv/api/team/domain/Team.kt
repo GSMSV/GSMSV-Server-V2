@@ -27,7 +27,7 @@ class Team(
         private set
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 16)
+    @Column(nullable = false, length = 24)
     final var status: TeamStatus = initialStatus
         private set
 
@@ -66,6 +66,27 @@ class Team(
         check(status == TeamStatus.REJECTED) { "거절된 팀만 다시 신청할 수 있습니다." }
         name?.let { this.name = it }
         status = TeamStatus.PENDING
+    }
+
+    val acceptsInvitations: Boolean
+        get() = status == TeamStatus.PENDING || status == TeamStatus.APPROVED
+
+    val dissolutionRequestable: Boolean
+        get() = status == TeamStatus.APPROVED || status == TeamStatus.REJECTED
+
+    fun requestDissolution() {
+        check(dissolutionRequestable) { "승인되었거나 거절된 팀만 해체를 요청할 수 있습니다." }
+        status = TeamStatus.DISSOLUTION_REQUESTED
+    }
+
+    fun startDissolution() {
+        check(status == TeamStatus.DISSOLUTION_REQUESTED) { "해체 요청 중인 팀만 승인할 수 있습니다." }
+        status = TeamStatus.DISSOLVING
+    }
+
+    fun completeDissolution() {
+        check(status == TeamStatus.DISSOLVING) { "해체 중인 팀만 완료할 수 있습니다." }
+        status = TeamStatus.DISSOLVED
     }
 
     @PreUpdate

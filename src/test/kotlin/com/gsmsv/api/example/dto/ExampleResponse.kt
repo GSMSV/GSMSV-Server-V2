@@ -3,6 +3,7 @@ package com.gsmsv.api.example.dto
 import com.gsmsv.api.example.domain.Example
 import com.gsmsv.api.example.domain.ExampleStatus
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.response.CreatedByResponse
 import com.gsmsv.api.global.response.OwnerResponse
 import com.gsmsv.api.global.response.ResourceResponse
 import java.time.Instant
@@ -14,7 +15,7 @@ data class ExampleResponse(
     override val name: String,
     override val owner: OwnerResponse,
     override val status: ExampleStatus,
-    override val createdBy: String,
+    override val createdBy: CreatedByResponse?,
     override val createdAt: Instant,
     override val updatedAt: Instant,
     override val expiresAt: Instant?,
@@ -32,7 +33,7 @@ data class ExampleResponse(
                 name = example.name,
                 owner = OwnerResponse.of(example.owner, example.ownerName),
                 status = ExampleStatus.RUNNING,
-                createdBy = example.createdByName,
+                createdBy = CreatedByResponse.of(example.createdByName),
                 createdAt = example.createdAt,
                 updatedAt = example.createdAt,
                 expiresAt = null,

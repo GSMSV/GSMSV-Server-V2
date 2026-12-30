@@ -82,6 +82,67 @@ class TeamLoaderTest {
     }
 
     @Test
+    fun `팀장은 대상 조회 전에 DevOps 부여 권한을 확인한다`() {
+        val actor = UserActor(ME)
+        val targetId = "mbr-b2c3d4e5f6g7"
+        val loader = loader(TeamRole.LEADER)
+
+        val (loadedTeam, targetUser) =
+            loader.loadForRoleChange(
+                actor,
+                TEAM,
+                Action.REVOKE_DEVOPS,
+                Action.GRANT_DEVOPS,
+                reader,
+                targetId,
+                { _, _ -> error("팀장 동작에는 요청자 membership 조회가 없어야 한다") },
+                { _, _ -> OTHER_USER },
+                { it },
+            )
+
+        assertSame(team, loadedTeam)
+        assertEquals(OTHER_USER, targetUser)
+        verify { auditLogger.record(actor, Action.GRANT_DEVOPS, TEAM, Decision.Allow) }
+    }
+
+    @Test
+    fun `DevOps는 다른 팀원의 역할을 바꿀 수 없고 대상 조회 전에 거절한다`() {
+        val actor = UserActor(ME)
+        val targetId = "mbr-b2c3d4e5f6g7"
+        val loader = loader(TeamRole.DEVOPS)
+        var targetLookupCount = 0
+
+        assertEquals(
+            ErrorCode.ACCESS_DENIED,
+            errorOf {
+                loader.loadForRoleChange(
+                    actor,
+                    TEAM,
+                    Action.REVOKE_DEVOPS,
+                    Action.REVOKE_DEVOPS,
+                    reader,
+                    targetId,
+                    { _, _ -> "mbr-c3d4e5f6g7h8" },
+                    { _, _ ->
+                        targetLookupCount++
+                        OTHER_USER
+                    },
+                    { it },
+                )
+            },
+        )
+        assertEquals(0, targetLookupCount)
+        verify {
+            auditLogger.record(
+                actor,
+                Action.REVOKE_DEVOPS,
+                TEAM,
+                Decision.Forbidden(Action.REVOKE_DEVOPS.grant, TeamRole.DEVOPS),
+            )
+        }
+    }
+
+    @Test
     fun `승인되지 않은 팀은 권한이 있어도 생성할 수 없다`() {
         val pendingReader = FakeTeamReader(FakeTeam(TEAM, approved = false))
         val actor = UserActor(ME)

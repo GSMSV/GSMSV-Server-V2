@@ -21,7 +21,11 @@ enum class NotificationCategory(
 
     TEAM_APPROVED(NotificationGroup.TEAM, NotificationKind.INFO),
     TEAM_REJECTED(NotificationGroup.TEAM, NotificationKind.WARNING),
+    TEAM_DISSOLUTION_REQUESTED(NotificationGroup.TEAM, NotificationKind.WARNING),
+    TEAM_DISSOLUTION_APPROVED(NotificationGroup.TEAM, NotificationKind.INFO),
     TEAM_RESOURCE_DELETED(NotificationGroup.TEAM, NotificationKind.INFO),
+    TEAM_LEADER_TRANSFERRED(NotificationGroup.TEAM, NotificationKind.INFO),
+    DATABASE_PASSWORD_ROTATE_RECOMMENDED(NotificationGroup.TEAM, NotificationKind.WARNING),
 
     RESOURCE_CREATED(NotificationGroup.RESOURCE, NotificationKind.INFO),
     RESOURCE_FAILED(NotificationGroup.RESOURCE, NotificationKind.WARNING),

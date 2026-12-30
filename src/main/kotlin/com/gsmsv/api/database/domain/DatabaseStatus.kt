@@ -12,4 +12,7 @@ enum class DatabaseStatus {
     /** 삭제 표시만 남은 상태. 7일 안에 관리자가 원래 GRN으로 되살릴 수 있다 */
     DELETED,
     FAILED,
+
+    /** 백업에서 복원하는 중 (7.12). 끝나면 성공·실패와 관계없이 ACTIVE로 돌아간다 */
+    RESTORING,
 }

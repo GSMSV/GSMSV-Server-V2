@@ -56,6 +56,40 @@ class HttpNetworkInfraClient(
         return result
     }
 
+    /**
+     * 웹 API 5.14~5.16은 Infra 실패를 503 `UPSTREAM_UNAVAILABLE`로만 알린다 (502·409가 없다).
+     * 그래서 Go가 반영하지 못한 경우(VM을 만들거나 지우는 중이라 받은 409 `INVALID_STATE`, 그 밖의 4xx·5xx, `applied: false`)도 503으로 바꾼다
+     */
+    override fun syncVmFirewall(
+        vmId: String,
+        enabled: Boolean,
+        rules: List<VmFirewallRule>,
+    ): FirewallSyncResult {
+        val result =
+            try {
+                caller.put(
+                    operation = "network.vm-firewall",
+                    uri = "/network/vms/{vmId}/firewall",
+                    uriVariables = mapOf("vmId" to vmId),
+                    body = VmFirewallRequest(enabled, rules),
+                    responseType = FirewallSyncResult::class.java,
+                )
+            } catch (_: BusinessException) {
+                // GoApiCaller가 어떤 코드로 바꿨든 5.14~5.16 명세에 있는 503 하나로 알린다
+                throw BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
+            }
+        if (!result.applied) {
+            log.warn { "Go가 VM 방화벽을 적용하지 않았다: vmId=$vmId" }
+            throw BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
+        }
+        return result
+    }
+
+    private data class VmFirewallRequest(
+        @param:JsonProperty("enabled") val enabled: Boolean,
+        @param:JsonProperty("rules") val rules: List<VmFirewallRule>,
+    )
+
     private data class VmPortsRequest(
         @param:JsonProperty("internal_ip") val internalIp: String,
         @param:JsonProperty("ports") val ports: List<VmPortRule>,

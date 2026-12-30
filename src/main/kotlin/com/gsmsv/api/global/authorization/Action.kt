@@ -15,6 +15,9 @@ enum class Grant(
     /** 팀장, 또는 대상이 요청자 본인인 DevOps. 대상 사용자 id가 있어야 판단할 수 있다 */
     LEADER_OR_SELF_DEVOPS("팀장 또는 DevOps 본인"),
 
+    /** 팀장·DevOps, 또는 대상이 요청자 본인이면 역할과 관계없이 허용. 대상 사용자 id가 있어야 판단할 수 있다 */
+    LEADER_OR_DEVOPS_OR_SELF("팀장 또는 DevOps 또는 본인"),
+
     /** 팀 역할로는 할 수 없다. 관리자 규칙으로만 통과한다 */
     ADMIN_ONLY("관리자"),
 }
@@ -56,6 +59,9 @@ enum class Action(
     /** 데이터베이스 계정 비밀번호 교체 (24번 DBaaS 2장 "설정 변경(비밀번호 교체 포함)") */
     ROTATE_PASSWORD(Grant.LEADER_OR_DEVOPS),
 
+    /** 데이터베이스 백업에서 복원 (7.12). 계약 `permissions`의 `restore_backup`과 이름을 맞췄다 */
+    RESTORE_BACKUP(Grant.LEADER_OR_DEVOPS),
+
     INVITE_MEMBER(Grant.LEADER_ONLY),
     RESUBMIT_TEAM(Grant.LEADER_ONLY),
     REMOVE_MEMBER(Grant.LEADER_ONLY),
@@ -65,11 +71,35 @@ enum class Action(
 
     REVOKE_DEVOPS(Grant.LEADER_OR_SELF_DEVOPS),
 
+    /** GitHub 연결 시작·다시 연결, 저장소·브랜치 목록 (개인 연결은 본인, 팀 연결은 팀장·DevOps) */
+    MANAGE_GITHUB_CONNECTION(Grant.LEADER_OR_DEVOPS),
+
+    /** GitHub 연결 끊기 (개인 연결은 본인, 팀 연결은 팀장·DevOps 또는 그 연결을 시작한 사람) */
+    DISCONNECT_GITHUB_CONNECTION(Grant.LEADER_OR_DEVOPS_OR_SELF),
+
     APPROVE_TEAM(Grant.ADMIN_ONLY),
     APPROVE_DISBAND_TEAM(Grant.ADMIN_ONLY),
 
+    /** 관리자 팀 관리 API (11.5~11.7) */
+    ADMIN_TEAM_READ(Grant.ADMIN_ONLY),
+    ADMIN_TEAM_APPROVE(Grant.ADMIN_ONLY),
+    ADMIN_TEAM_REJECT(Grant.ADMIN_ONLY),
+
     /** 관리자 인프라 현황 조회 (11.13~11.15). 특정 자원이 아니라 플랫폼 전체가 대상이다 */
     VIEW_INFRA(Grant.ADMIN_ONLY),
+
+    /** 감사 로그 조회 (11.18). 계약의 동작 이름은 `admin_audit_read`다 */
+    VIEW_AUDIT_LOG(Grant.ADMIN_ONLY),
+
+    /** 삭제된 데이터베이스를 백업에서 되살리기 (11.12). 계약 이슈의 제안 이름은 `admin.db.recover`다 */
+    ADMIN_RECOVER_DATABASE(Grant.ADMIN_ONLY),
+
+    /**
+     * 만료 정지·만료 삭제 (Contracts-V2 기능별 정책 8번 "자원 수명 공통 처리"). `SYSTEM`이 스케줄러에서 하는 동작이라
+     * 사용자 동작(`power`, `delete`)과 나눴다. 팀 역할로는 할 수 없다
+     */
+    EXPIRE_SUSPEND(Grant.ADMIN_ONLY),
+    EXPIRE_DELETE(Grant.ADMIN_ONLY),
     ;
 
     /**

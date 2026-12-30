@@ -17,6 +17,11 @@ interface TeamMemberRepository : JpaRepository<TeamMember, String> {
         userId: String,
     ): TeamMember?
 
+    fun findByIdAndTeamId(
+        id: String,
+        teamId: String,
+    ): TeamMember?
+
     fun findAllByTeamId(teamId: String): List<TeamMember>
 
     fun findAllByUserId(userId: String): List<TeamMember>

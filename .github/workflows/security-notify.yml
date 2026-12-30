@@ -1,0 +1,44 @@
+name: 보안 알림
+
+# Discord는 GitHub 웹훅의 보안 이벤트를 표시하지 않는다. 30분마다 새 보안 알림을 읽어 Discord 형식으로 보낸다
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      since_hours:
+        description: 지금부터 몇 시간 전까지 볼지. 비우면 직전 스케줄 실행 이후
+        type: string
+        required: false
+      dry_run:
+        description: 보내지 않고 보낼 내용만 출력
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: security-notify
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    name: 보안 알림 전송
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 새 보안 알림을 Discord로 보내기
+        env:
+          SECURITY_ALERT_TOKEN: ${{ secrets.SECURITY_ALERT_TOKEN }}
+          ACTIONS_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_SECURITY_WEBHOOK_URL }}
+          SINCE_HOURS: ${{ inputs.since_hours }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          # 알림을 받을 Discord 역할 ID (저장소 변수). 저장소마다 담당 역할이 다르다
+          DISCORD_ROLE_ID: ${{ vars.DISCORD_SECURITY_ROLE_ID }}
+        run: node .github/scripts/security-notify.mjs
