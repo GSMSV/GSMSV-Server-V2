@@ -46,8 +46,11 @@ class VmDeletionPoller(
         return operationService.pendingLocal(OperationType.VM_DELETE).filter { !it.createdAt.isAfter(startedBefore) }
     }
 
-    private fun process(operation: Operation) {
+    private fun process(waiting: Operation) {
         try {
+            // 앞 항목이 오래 걸리는 동안 삭제 요청이 끝냈거나 맡겼을 수 있다. 목록에서 읽은 값은 낡았으므로 다시 읽는다
+            val operation = operationService.current(waiting.id)
+            if (operation.finishedAt != null || operation.jobId != null) return
             // 요청 밖의 내부 작업이라 SYSTEM으로 같은 로더를 지난다
             val vm =
                 try {
@@ -59,18 +62,26 @@ class VmDeletionPoller(
                 }
             deletionService.handOver(operation, vm)
         } catch (e: RuntimeException) {
-            log.error(e) { "VM 삭제를 이어서 하지 못했다. 다음 폴링에서 다시 한다: operationId=${operation.id}" }
+            log.error(e) { "VM 삭제를 이어서 하지 못했다. 다음 폴링에서 다시 한다: operationId=${waiting.id}" }
         }
     }
 
-    private companion object {
+    internal companion object {
         // 다른 폴러의 잠금 번호(7_770_077~7_770_083, 7_770_090)와 겹치지 않게 한다
-        const val POLL_LOCK_KEY = 7_770_084L
+        private const val POLL_LOCK_KEY = 7_770_084L
+
+        /** Infra 호출 하나의 최대 시간. `gsmsv.infra`의 연결(2초)·읽기(10초) 제한을 더한 값이다 */
+        private val INFRA_CALL_LIMIT: Duration = Duration.ofSeconds(12)
 
         /**
          * 등록한 지 이만큼 지난 것만 본다. 삭제 요청이 직접 맡기는 중인 operation을 함께 처리하지 않으려는 것이다.
-         * 요청은 Infra를 세 번(각각 최대 12초) 부르므로 보통 이 안에 끝난다. 넘겨서 겹쳐도 맡기기는 멱등이라 같은 작업이 된다
+         * 요청은 차례를 두 번(포트·라우트) 기다리고 Infra를 세 번 부른다. 여기에 DB 연결을 기다리고 결과를 적는 여유를 더한다.
+         * 겹치면 한쪽은 실패로 끝내고 한쪽은 지우기를 맡겨 operation과 실제가 어긋날 수 있다
          */
-        val REQUEST_GRACE: Duration = Duration.ofMinutes(1)
+        val REQUEST_GRACE: Duration =
+            SessionAdvisoryLock.WAIT_LIMIT
+                .multipliedBy(2)
+                .plus(INFRA_CALL_LIMIT.multipliedBy(3))
+                .plus(Duration.ofSeconds(30))
     }
 }
