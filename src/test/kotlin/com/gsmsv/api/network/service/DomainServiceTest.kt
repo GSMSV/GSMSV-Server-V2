@@ -107,10 +107,12 @@ class DomainServiceTest {
     }
 
     @Test
-    fun `예약어는 400 VALIDATION_FAILED다`() {
-        val error = assertThrows<BusinessException> { service.create(activeVm(), "admin", 8080) }
+    fun `계약의 예약어 14개는 모두 400 VALIDATION_FAILED다`() {
+        for (name in RESERVED_NAMES) {
+            val error = assertThrows<BusinessException> { service.create(activeVm(), name, 8080) }
 
-        assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode)
+            assertEquals(ErrorCode.VALIDATION_FAILED, error.errorCode, name)
+        }
         assertTrue(infraClient.routeSyncCalls.isEmpty())
     }
 
@@ -261,6 +263,20 @@ class DomainServiceTest {
     }
 
     @Test
+    fun `쓰던 이름이 예약어여도 그대로 보내며 포트를 바꿀 수 있다`() {
+        val vm = activeVm()
+        val domain = HttpsDomain(DOMAIN_ID, vm.id, "auth", 8080)
+        every { domainRepository.saveAndFlush(domain) } returns domain
+        every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(domain)
+        every { vmService.internalIpsOf(any()) } returns mapOf(vm.id to VM_IP)
+
+        val response = service.update(domain, "auth", 3000)
+
+        assertEquals("https://auth.example.com", response.url)
+        assertEquals(3000, response.internalPort)
+    }
+
+    @Test
     fun `삭제하면 레코드를 지우고 남은 도메인만으로 라우트를 교체해 지운 라우트가 남지 않는다`() {
         val vm = activeVm()
         val removed = HttpsDomain(DOMAIN_ID, vm.id, "my-app", 8080)
@@ -314,5 +330,7 @@ class DomainServiceTest {
         const val OTHER_VM = "vm-a2b3c4d5e6f7"
         const val DOMAIN_ID = "domain-4k8m2q9t"
         const val VM_ID = "vm-k3m9x2p7q4ta"
+        val RESERVED_NAMES =
+            listOf("admin", "api", "www", "status", "app", "mail", "ftp", "gsmsv", "login", "auth", "official", "support", "help", "docs")
     }
 }

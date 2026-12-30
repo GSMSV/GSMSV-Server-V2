@@ -99,7 +99,8 @@ class DomainService(
         internalPort: Int?,
     ): UpdateDomainResponse {
         if (subdomain == null && internalPort == null) throw invalidField(null, "적어도 한 칸은 보내야 합니다.")
-        subdomain?.let(::requireNotReserved)
+        // 쓰던 이름은 나중에 예약어가 돼도 유지하므로 바꿀 때만 검사한다
+        subdomain?.takeIf { it != domain.subdomain }?.let(::requireNotReserved)
         routeLock.lock()
         // 자기 자신의 서브도메인을 그대로 보낸 경우는 겹침이 아니다
         if (subdomain != null && subdomain != domain.subdomain && domainRepository.existsBySubdomain(subdomain)) {
