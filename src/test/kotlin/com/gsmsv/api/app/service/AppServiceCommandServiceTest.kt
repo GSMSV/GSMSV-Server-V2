@@ -376,6 +376,18 @@ class AppServiceCommandServiceTest {
     }
 
     @Test
+    fun `쓰던 서브도메인을 그대로 보내면 예약어가 됐어도 다시 검사하지 않는다`() {
+        val service = webService(isPublic = true)
+        val cell = stubForUpdate(service, subdomain = "ftp")
+        every { serviceRepository.saveAndFlush(service) } returns service
+
+        service().update(UserActor(USER_ID), GRN, SERVICE_ID, UpdateServiceRequest(subdomain = Patchable.of("ftp")))
+
+        assertEquals("ftp", cell.productionSubdomain)
+        verify(exactly = 0) { subdomainAvailabilityService.check(any()) }
+    }
+
+    @Test
     fun `소스를 바꾸면 GitHub 연결을 다시 확인하고 감사 로그를 남긴다`() {
         val service = webService(source = AppServiceSource.Archive)
         stubForUpdate(service)
