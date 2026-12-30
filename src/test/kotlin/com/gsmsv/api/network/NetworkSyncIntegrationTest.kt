@@ -52,12 +52,16 @@ class NetworkSyncIntegrationTest
         private val infra: FakeNetworkInfraClient,
     ) {
         private val threads = Executors.newCachedThreadPool()
+        private val vmIds = mutableListOf<String>()
+        private val userIds = mutableListOf<String>()
 
         @AfterEach
         fun tearDown() {
             threads.shutdownNow()
             portForwardRepository.deleteAll()
             domainRepository.deleteAll()
+            vmRepository.deleteAllById(vmIds)
+            userRepository.deleteAllById(userIds)
             infra.reset()
         }
 
@@ -142,10 +146,13 @@ class NetworkSyncIntegrationTest
             userRepository.saveAndFlush(
                 User(id = userId, dataGsmId = "gsm-$userId", email = "$userId@example.com", name = "테스트 사용자"),
             )
+            userIds += userId
+            val vmId = IdGenerator.resourceId(ResourceType.VM)
+            vmIds += vmId
             return vmRepository.saveAndFlush(
                 Vm
                     .create(
-                        id = IdGenerator.resourceId(ResourceType.VM),
+                        id = vmId,
                         name = "테스트 VM",
                         purpose = null,
                         owner = Owner.User(userId),
