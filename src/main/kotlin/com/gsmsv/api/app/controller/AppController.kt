@@ -9,10 +9,12 @@ import com.gsmsv.api.app.service.AppCommandService
 import com.gsmsv.api.app.service.AppQueryService
 import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.Authenticated
+import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.RequirePermission
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.TeamLoader
 import com.gsmsv.api.global.grn.Grn
+import com.gsmsv.api.global.grn.IdParser
 import com.gsmsv.api.global.idempotency.Idempotent
 import com.gsmsv.api.global.response.ConfirmationHeaders
 import com.gsmsv.api.global.response.CursorPage
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
@@ -43,23 +46,14 @@ class AppController(
     private val serviceResourceLoader: ServiceResourceLoader,
     private val appResourceReader: AppResourceReader,
 ) {
+    /** `owner`는 `me` 또는 `team-…`이다. 볼 수 없는 팀이면 빈 목록이 아니라 404다 */
     @Authenticated
     @GetMapping("/api/v2/apps")
-    fun listPersonalApps(
+    fun listApps(
         @CurrentUser user: AuthenticatedUser,
+        @RequestParam(required = false) owner: String?,
         @Valid @ModelAttribute page: CursorPageRequest,
-    ): CursorPage<AppSummaryResponse> = appQueryService.listPersonal(user.toActor(), page)
-
-    @RequirePermission(Action.VIEW)
-    @GetMapping("/api/v2/teams/{team_id}/apps")
-    fun listTeamApps(
-        @CurrentUser user: AuthenticatedUser,
-        @PathVariable("team_id") teamId: String,
-        @Valid @ModelAttribute page: CursorPageRequest,
-    ): CursorPage<AppSummaryResponse> {
-        val team = teamLoader.load(user.toActor(), teamId, Action.VIEW, teamService)
-        return appQueryService.listTeam(user.toActor(), team, page)
-    }
+    ): CursorPage<AppSummaryResponse> = appQueryService.list(user.toActor(), parseOwner(user, owner), page)
 
     @RequirePermission(Action.VIEW)
     @GetMapping("/api/v2/apps/{app_grn}")
@@ -124,4 +118,14 @@ class AppController(
         val team = teamLoader.load(user.toActor(), teamId, Action.CREATE, teamService)
         return appCommandService.createTeamApp(user, team, request.name)
     }
+
+    private fun parseOwner(
+        user: AuthenticatedUser,
+        owner: String?,
+    ): Owner? =
+        when (owner) {
+            null -> null
+            "me" -> Owner.User(user.userId)
+            else -> Owner.Team(IdParser.requireTeamId(owner))
+        }
 }

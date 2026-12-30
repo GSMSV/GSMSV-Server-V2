@@ -298,7 +298,7 @@ class AppCommandServiceTest {
         assertEquals("grn:$USER_ID:${response.id}", response.grn)
         assertEquals(USER_ID, response.owner.id)
         assertEquals("만든 사람", response.owner.name)
-        assertEquals("만든 사람", response.createdBy)
+        assertEquals("만든 사람", response.createdBy?.name)
         assertEquals("production", response.envs.single().name)
         assertEquals(
             saved.captured.environments

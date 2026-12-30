@@ -2,6 +2,7 @@ package com.gsmsv.api.app.dto
 
 import com.gsmsv.api.app.domain.App
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.response.CreatedByResponse
 import com.gsmsv.api.global.response.OwnerResponse
 import java.time.Instant
 
@@ -11,7 +12,7 @@ data class CreateAppResponse(
     val name: String,
     val owner: OwnerResponse,
     val status: String,
-    val createdBy: String,
+    val createdBy: CreatedByResponse?,
     val createdAt: Instant,
     val updatedAt: Instant,
     val expiresAt: Instant,
@@ -33,7 +34,7 @@ data class CreateAppResponse(
             name = app.name,
             owner = OwnerResponse.of(app.owner, ownerName),
             status = app.status,
-            createdBy = creatorName,
+            createdBy = CreatedByResponse.of(creatorName),
             createdAt = app.createdAt,
             updatedAt = app.updatedAt,
             expiresAt = app.expiresAt,
