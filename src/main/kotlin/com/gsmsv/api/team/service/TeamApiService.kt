@@ -2,13 +2,10 @@ package com.gsmsv.api.team.service
 
 import com.gsmsv.api.global.authorization.TeamRole
 import com.gsmsv.api.global.config.QuotaProperties
-import com.gsmsv.api.global.exception.BusinessException
-import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.response.Cursor
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.CursorPageRequest
-import com.gsmsv.api.global.response.FieldErrorDetail
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.domain.TeamMember
 import com.gsmsv.api.team.dto.CreateTeamResponse
@@ -38,14 +35,7 @@ class TeamApiService(
         userId: String,
         name: String,
     ): CreateTeamResponse {
-        val normalizedName = name.trim()
-        val nameLength = normalizedName.codePointCount(0, normalizedName.length)
-        if (nameLength !in MIN_TEAM_NAME_LENGTH..MAX_TEAM_NAME_LENGTH) {
-            throw BusinessException(
-                ErrorCode.VALIDATION_FAILED,
-                details = mapOf("fields" to listOf(FieldErrorDetail("name", "팀 이름은 공백 제거 후 1~30자여야 합니다."))),
-            )
-        }
+        val normalizedName = normalizeTeamName(name)
 
         val team = teamRepository.save(Team(IdGenerator.teamId(), normalizedName))
         teamMemberRepository.save(TeamMember(IdGenerator.teamMemberId(), team.id, userId, TeamRole.LEADER))
@@ -135,10 +125,5 @@ class TeamApiService(
                     ssdGb = QuotaUsageResponse(used = usage.ssdGib, limit = quotaProperties.team.ssdGib),
                 ),
         )
-    }
-
-    companion object {
-        private const val MIN_TEAM_NAME_LENGTH = 1
-        private const val MAX_TEAM_NAME_LENGTH = 30
     }
 }
