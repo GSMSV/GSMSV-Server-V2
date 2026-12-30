@@ -92,11 +92,14 @@ class FirewallRuleService(
      * DB에 있는 원하는 상태 전체를 다시 보낸다 (내부 API 공통 규약 7장). 사용자 요청이 아니라 [NetworkResyncService]만 부른다.
      * 규칙을 만든 적이 없는 VM도 꺼짐·빈 목록으로 보낸다. 그래야 시스템 규칙이 없는 이미 있는 VM에 기본 차단이 걸린다.
      *
+     * 실패해도 여기서 다시 보내지 않는다. 되돌릴 DB 변경이 없고, 못 보낸 대상은 [NetworkResyncPoller]가 다음 확인 때 다시 보낸다.
+     *
      * @throws com.gsmsv.api.global.exception.BusinessException 반영 실패는 503 `UPSTREAM_UNAVAILABLE`
      */
     fun resync(vmId: String) {
         syncLock.withFirewall(vmId) {
-            store.resyncState(vmId)?.let { sync(vmId, it) }
+            val state = store.resyncState(vmId) ?: return@withFirewall
+            networkInfraClient.syncVmFirewall(vmId, state.enabled, state.rules.map(::toInfraRule))
         }
     }
 

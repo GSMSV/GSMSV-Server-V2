@@ -6,6 +6,7 @@ import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.response.Cursor
 import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.infra.network.FakeNetworkInfraClient
+import com.gsmsv.api.infra.network.NetworkInfraClient
 import com.gsmsv.api.network.domain.FirewallAction
 import com.gsmsv.api.network.domain.FirewallDirection
 import com.gsmsv.api.network.domain.FirewallProtocol
@@ -74,6 +75,35 @@ class FirewallRuleServiceTest {
 
         assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, exception.errorCode)
         verify { store.revertAdd(added) }
+    }
+
+    @Test
+    fun `재전송은 DB의 상태 전체를 보내고, 보내지 않을 VM이면 넘어간다`() {
+        val rule = rule("fwrule-aaaaaaaa")
+        every { store.resyncState("vm-k3m9x2p7q4ta") } returns FirewallState(true, listOf(rule))
+        every { store.resyncState("vm-a2b3c4d5e6f7") } returns null
+
+        service.resync("vm-k3m9x2p7q4ta")
+        service.resync("vm-a2b3c4d5e6f7")
+
+        val call = infra.firewallSyncCalls.single()
+        assertEquals("vm-k3m9x2p7q4ta", call.vmId)
+        assertTrue(call.enabled)
+        assertEquals(listOf(rule.id), call.rules.map { it.id })
+    }
+
+    @Test
+    fun `재전송은 실패해도 한 번만 보내고 DB를 바꾸지 않는다`() {
+        val failing =
+            mockk<NetworkInfraClient> {
+                every { syncVmFirewall(any(), any(), any()) } throws BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
+            }
+        every { store.resyncState(any()) } returns FirewallState(true, emptyList())
+
+        assertFailsWith<BusinessException> { FirewallRuleService(store, syncLock, failing).resync("vm-k3m9x2p7q4ta") }
+
+        verify(exactly = 1) { failing.syncVmFirewall(any(), any(), any()) }
+        verify(exactly = 0) { store.revertAdd(any()) }
     }
 
     @Test
