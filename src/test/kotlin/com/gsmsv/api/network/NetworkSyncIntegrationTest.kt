@@ -25,10 +25,12 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.sql.DataSource
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -50,6 +52,7 @@ class NetworkSyncIntegrationTest
         private val vmRepository: VmRepository,
         private val userRepository: UserRepository,
         private val infra: FakeNetworkInfraClient,
+        private val dataSource: DataSource,
     ) {
         private val threads = Executors.newCachedThreadPool()
         private val vmIds = mutableListOf<String>()
@@ -97,6 +100,22 @@ class NetworkSyncIntegrationTest
             assertTrue(sessionLock.tryWithLock(LOCK_KEY) { nested = sessionLock.tryWithLock(LOCK_KEY) { } })
             assertFalse(nested)
             assertTrue(sessionLock.tryWithLock(LOCK_KEY) { })
+        }
+
+        @Test
+        fun `다른 연결이 잠금을 쥐고 있으면 제한 시간까지만 기다리고 503으로 끝낸다`() {
+            // 다른 서버를 흉내 내려고 이 서버의 줄을 함께 쓰지 않는 잠금 객체를 하나 더 만든다
+            val otherServer = SessionAdvisoryLock(dataSource, Duration.ofSeconds(1))
+            var ran = false
+
+            syncLock.withPorts(VM_ID) {
+                val error =
+                    assertFailsWith<BusinessException> { otherServer.withLock("network:port-forwards:$VM_ID") { ran = true } }
+                assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, error.errorCode)
+            }
+
+            assertFalse(ran)
+            assertEquals(1, otherServer.withLock("network:port-forwards:$VM_ID") { 1 })
         }
 
         @Test
