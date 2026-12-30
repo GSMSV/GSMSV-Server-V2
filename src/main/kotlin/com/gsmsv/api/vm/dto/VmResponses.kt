@@ -1,5 +1,6 @@
 package com.gsmsv.api.vm.dto
 
+import com.gsmsv.api.global.response.CreatedByResponse
 import com.gsmsv.api.global.response.OwnerResponse
 import com.gsmsv.api.network.dto.DomainResponse
 import com.gsmsv.api.network.dto.FirewallRuleResponse
@@ -51,7 +52,7 @@ data class VmDetailResponse(
     val portForwards: List<PortForwardResponse>,
     val domains: List<DomainResponse>,
     val firewallRules: List<FirewallRuleResponse>,
-    val createdBy: String,
+    val createdBy: CreatedByResponse?,
     val createdAt: Instant,
     val updatedAt: Instant,
     val expiresAt: Instant,

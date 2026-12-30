@@ -6,6 +6,7 @@ import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.response.CreatedByResponse
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.OwnerResponse
 import com.gsmsv.api.network.dto.FirewallRuleResponse
@@ -38,6 +39,7 @@ import com.gsmsv.api.vm.service.VmResourceReader
 import com.ninjasquad.springmockk.MockkBean
 import io.mockk.every
 import io.mockk.verify
+import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
@@ -139,6 +141,23 @@ class VmControllerTest(
         mockMvc.get("/api/v2/vms/$GRN") { bearer(tokens.user(ME)) }.andExpect { status { isNotFound() } }
 
         verify(exactly = 1) { queries.get(UserActor(ME), vm) }
+    }
+
+    @Test
+    fun `상세의 created_by는 객체이고 만든 사람을 보일 수 없으면 null로 나간다`() {
+        val vm = vm()
+        every { loader.load(UserActor(ME), GRN, Action.VIEW, vmReader) } returns vm
+        every { queries.get(UserActor(ME), vm) } returnsMany listOf(detail(), detail(createdBy = null))
+
+        mockMvc.get("/api/v2/vms/$GRN") { bearer(tokens.user(ME)) }.andExpect {
+            status { isOk() }
+            jsonPath("$.created_by.name") { value("홍길동") }
+            jsonPath("$.created_by.id") { doesNotExist() }
+        }
+        mockMvc.get("/api/v2/vms/$GRN") { bearer(tokens.user(ME)) }.andExpect {
+            status { isOk() }
+            content { string(containsString(""""created_by":null""")) }
+        }
     }
 
     @Test
@@ -440,6 +459,7 @@ class VmControllerTest(
         ssh: VmSshResponse? = null,
         portForwards: List<PortForwardResponse> = emptyList(),
         firewallRules: List<FirewallRuleResponse> = emptyList(),
+        createdBy: CreatedByResponse? = CreatedByResponse("홍길동"),
     ) = VmDetailResponse(
         grn = GRN,
         id = "vm-k3m9x2p7q4ta",
@@ -460,7 +480,7 @@ class VmControllerTest(
         portForwards = portForwards,
         domains = emptyList(),
         firewallRules = firewallRules,
-        createdBy = "홍길동",
+        createdBy = createdBy,
         createdAt = Instant.parse("2026-11-01T00:00:00Z"),
         updatedAt = Instant.parse("2026-11-01T00:00:00Z"),
         expiresAt = Instant.parse("2027-01-01T00:00:00Z"),

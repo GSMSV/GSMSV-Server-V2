@@ -126,6 +126,7 @@ class VmQueryServiceTest {
     fun `상세는 하위 자원과 전체 permissions를 한 응답에 담는다`() {
         val vm = vm("vm-k3m9x2p7q4ta", 1).also { it.markActive("192.0.2.10") }
         every { users.findSummariesByIds(any()) } returns mapOf(USER_ID to UserSummary(USER_ID, "홍길동", "a@example.com"))
+        every { users.findActiveNamesByIds(any()) } returns mapOf(USER_ID to "홍길동")
         val actions = slot<Collection<Action>>()
         every { permissions.resolve(actor, vm, capture(actions)) } returns mapOf("view" to true)
         every { liveStatus.read(vm) } returns VmLiveStatus.UNKNOWN
@@ -138,7 +139,7 @@ class VmQueryServiceTest {
 
         assertEquals("grn:$USER_ID:vm-k3m9x2p7q4ta", detail.grn)
         assertEquals("홍길동", detail.owner.name)
-        assertEquals("홍길동", detail.createdBy)
+        assertEquals("홍길동", detail.createdBy?.name)
         assertEquals("unknown", detail.powerState)
         assertNull(detail.usage)
         assertEquals(listOf(domain), detail.domains)
@@ -231,6 +232,7 @@ class VmQueryServiceTest {
     )
 
     private fun stubNamesAndPermissions() {
+        every { users.findActiveNamesByIds(any()) } returns mapOf(USER_ID to "홍길동")
         every { users.findSummariesByIds(any()) } returns mapOf(USER_ID to UserSummary(USER_ID, "홍길동", "a@example.com"))
         every { permissions.resolve(actor, any<Vm>(), any()) } returns mapOf("delete" to true)
     }
