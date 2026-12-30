@@ -8,6 +8,7 @@ import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.domain.TeamMember
+import com.gsmsv.api.team.domain.TeamStatus
 import com.gsmsv.api.team.dto.CreateTeamResponse
 import com.gsmsv.api.team.dto.QuotaUsageResponse
 import com.gsmsv.api.team.dto.TeamDetailResponse
@@ -102,7 +103,8 @@ class TeamApiService(
             id = team.id,
             name = team.name,
             status = team.status.name.lowercase(),
-            rejectionReason = team.rejectionReason,
+            // 거절 기록은 남겨 두지만 계약상 응답에는 거절 상태일 때만 넣는다
+            rejectionReason = team.rejectionReason.takeIf { team.status == TeamStatus.REJECTED },
             myRole =
                 members
                     .firstOrNull { it.userId == userId }
