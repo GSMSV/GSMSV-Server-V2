@@ -6,6 +6,7 @@ import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.lock.SessionAdvisoryLock
+import com.gsmsv.api.infra.network.FirewallSyncResult
 import com.gsmsv.api.infra.network.HttpsRoute
 import com.gsmsv.api.infra.network.NetworkInfraClient
 import com.gsmsv.api.infra.network.PortSyncResult
@@ -17,9 +18,11 @@ import com.gsmsv.api.network.domain.HttpsDomain
 import com.gsmsv.api.network.domain.PortForward
 import com.gsmsv.api.network.domain.PortForwardKind
 import com.gsmsv.api.network.domain.PortForwardProtocol
+import com.gsmsv.api.network.repository.FirewallRuleRepository
 import com.gsmsv.api.network.repository.HttpsDomainRepository
 import com.gsmsv.api.network.repository.NetworkSyncLock
 import com.gsmsv.api.network.repository.PortForwardRepository
+import com.gsmsv.api.network.repository.VmFirewallRepository
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.service.OperationService
@@ -44,6 +47,7 @@ import org.springframework.transaction.support.DefaultTransactionStatus
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
+import java.util.Optional
 import java.util.function.Supplier
 import javax.sql.DataSource
 import kotlin.test.assertEquals
@@ -83,6 +87,11 @@ class NetworkSyncTransactionTest {
             }
             every { deleteById(any()) } answers { inTransaction { domains.removeIf { it.id == firstArg<String>() } } }
         }
+    private val firewallRules =
+        mockk<FirewallRuleRepository> {
+            every { findAllByVmIdOrderByCreatedAtAscIdAsc(any()) } answers { inTransaction { emptyList() } }
+        }
+    private val firewalls = mockk<VmFirewallRepository> { every { findById(any()) } answers { inTransaction { Optional.empty() } } }
     private val vmService =
         mockk<VmService> { every { internalIpsOf(any()) } answers { firstArg<Collection<String>>().associateWith { VM_IP } } }
     private val network =
@@ -90,6 +99,10 @@ class NetworkSyncTransactionTest {
             every { syncVmPorts(any(), any(), any()) } answers {
                 infra("ports")
                 PortSyncResult(applied = true)
+            }
+            every { syncVmFirewall(any(), any(), any()) } answers {
+                infra("firewall")
+                FirewallSyncResult(applied = true)
             }
             every { syncHttpsRoutes(any<List<HttpsRoute>>()) } answers {
                 infra("routes")
@@ -138,6 +151,11 @@ class NetworkSyncTransactionTest {
                 registerBean(
                     DomainService::class.java,
                     Supplier { DomainService(getBean(DomainStore::class.java), lock, network, domainProperties) },
+                )
+                registerBean(FirewallRuleStore::class.java, Supplier { FirewallRuleStore(firewallRules, firewalls, vmService) })
+                registerBean(
+                    FirewallRuleService::class.java,
+                    Supplier { FirewallRuleService(getBean(FirewallRuleStore::class.java), lock, network) },
                 )
                 registerBean(
                     VmDeletionStarter::class.java,
@@ -210,6 +228,23 @@ class NetworkSyncTransactionTest {
 
         service.delete(domains.single())
         assertEquals(listOf("begin", "commit", "infra:routes", "begin", "commit", "begin", "commit"), events)
+    }
+
+    @Test
+    fun `재전송은 DB를 읽은 트랜잭션을 끝낸 뒤 보내고, 삭제를 시작한 VM은 보내지 않는다`() {
+        val portForwards = context.getBean(PortForwardService::class.java)
+        val firewall = context.getBean(FirewallRuleService::class.java)
+
+        portForwards.resync(vm.id)
+        firewall.resync(vm.id)
+        assertEquals(listOf("begin", "commit", "infra:ports", "begin", "commit", "begin", "commit", "infra:firewall"), events)
+        events.clear()
+
+        // 삭제 중·지워짐·내부 IP 없음은 모두 여기서 빠진다. 회수한 포트를 다시 열지 않는다
+        every { vmService.internalIpsOf(any()) } returns emptyMap()
+        portForwards.resync(vm.id)
+        firewall.resync(vm.id)
+        assertEquals(emptyList(), events.filter { it.startsWith("infra") })
     }
 
     @Test

@@ -11,6 +11,8 @@ import com.gsmsv.api.infra.network.FakeNetworkInfraClient
 import com.gsmsv.api.network.domain.PortForwardProtocol
 import com.gsmsv.api.network.domain.SyncStatus
 import com.gsmsv.api.network.repository.HttpsDomainRepository
+import com.gsmsv.api.network.repository.NetworkResyncState
+import com.gsmsv.api.network.repository.NetworkResyncStateRepository
 import com.gsmsv.api.network.repository.NetworkSyncLock
 import com.gsmsv.api.network.repository.PortForwardRepository
 import com.gsmsv.api.network.service.DomainService
@@ -19,6 +21,7 @@ import com.gsmsv.api.user.domain.User
 import com.gsmsv.api.user.repository.UserRepository
 import com.gsmsv.api.vm.domain.Vm
 import com.gsmsv.api.vm.repository.VmRepository
+import com.gsmsv.api.vm.service.VmService
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -36,7 +39,13 @@ import kotlin.test.assertTrue
 
 // 서비스가 트랜잭션을 나눠 쓰므로 테스트 트랜잭션으로 감싸지 않고, 끝나면 직접 지운다
 @Import(TestcontainersConfiguration::class)
-@SpringBootTest(properties = ["gsmsv.security.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q="])
+// 주기 재전송이 끼어들면 Infra 호출 기록이 달라지므로 끈다
+@SpringBootTest(
+    properties = [
+        "gsmsv.security.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q=",
+        "gsmsv.network.resync.enabled=false",
+    ],
+)
 @Tag("integration")
 class NetworkSyncIntegrationTest
     @Autowired
@@ -50,6 +59,8 @@ class NetworkSyncIntegrationTest
         private val vmRepository: VmRepository,
         private val userRepository: UserRepository,
         private val infra: FakeNetworkInfraClient,
+        private val vmService: VmService,
+        private val stateRepository: NetworkResyncStateRepository,
     ) {
         private val threads = Executors.newCachedThreadPool()
 
@@ -137,7 +148,30 @@ class NetworkSyncIntegrationTest
             assertEquals(SyncStatus.SYNCED, current.syncStatus)
         }
 
-        private fun saveActiveVm(): Vm {
+        @Test
+        fun `다시 보낼 VM은 내부 IP가 있는 가동 중·만료 정지 VM이고 삭제를 시작한 VM은 빠진다`() {
+            val active = saveActiveVm()
+            val suspended = saveActiveVm { it.suspend() }
+            val deleting = saveActiveVm { it.startDeleting() }
+
+            val targets = vmService.networkVmIds()
+
+            assertTrue(targets.containsAll(listOf(active.id, suspended.id)))
+            assertFalse(deleting.id in targets)
+        }
+
+        @Test
+        fun `재전송 기록은 한 행에 칸마다 따로 적는다`() {
+            val at = Instant.parse("2026-12-01T00:00:00Z")
+
+            stateRepository.recordFullSent(at)
+            stateRepository.recordBootHandled("boot-1")
+            stateRepository.recordBootHandled("boot-2")
+
+            assertEquals(NetworkResyncState("boot-2", at), stateRepository.find())
+        }
+
+        private fun saveActiveVm(change: (Vm) -> Unit = {}): Vm {
             val userId = IdGenerator.userId()
             userRepository.saveAndFlush(
                 User(id = userId, dataGsmId = "gsm-$userId", email = "$userId@example.com", name = "테스트 사용자"),
@@ -157,7 +191,10 @@ class NetworkSyncIntegrationTest
                         initialPasswordEncrypted = "encrypted",
                         createdBy = userId,
                         expiresAt = Instant.now().plusSeconds(3600),
-                    ).also { it.markActive("192.0.2.23") },
+                    ).also {
+                        it.markActive("192.0.2.23")
+                        change(it)
+                    },
             )
         }
 

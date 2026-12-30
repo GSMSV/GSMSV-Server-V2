@@ -64,7 +64,7 @@ class VmDeletionPoller(
     }
 
     private companion object {
-        // 다른 폴러의 잠금 번호(7_770_077~7_770_083, 7_770_090)와 겹치지 않게 한다
+        // 다른 폴러의 잠금 번호(7_770_077~7_770_083, 7_770_085, 7_770_090)와 겹치지 않게 한다
         const val POLL_LOCK_KEY = 7_770_084L
 
         /**

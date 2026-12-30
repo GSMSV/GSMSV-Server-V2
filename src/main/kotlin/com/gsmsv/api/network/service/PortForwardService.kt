@@ -124,6 +124,19 @@ class PortForwardService(
         syncLock.withPorts(vm.id) { networkInfraClient.syncVmPorts(vm.id, internalIp, emptyList()) }
     }
 
+    /**
+     * DB에 있는 포트 전체로 집합을 다시 맞춘다 (내부 API 공통 규약 7장). 사용자 요청이 아니라 [NetworkResyncService]만 부른다.
+     * 삭제 중이거나 내부 IP가 없는 VM은 보내지 않는다
+     *
+     * @throws BusinessException 반영 실패는 502·503
+     */
+    fun resync(vmId: String) {
+        syncLock.withPorts(vmId) {
+            val state = store.state(vmId)
+            if (send(vmId, state)) recordSynced(vmId) { store.markSynced(vmId, state) }
+        }
+    }
+
     /** 지워진 VM의 포트 기록을 지워 외부 포트를 다시 쓸 수 있게 한다. 게이트웨이 룰은 VM 삭제가 먼저 회수한다 */
     fun removeAllOf(vm: Vm) {
         store.removeAll(vm.id)

@@ -48,6 +48,13 @@ class VmService(
             vmRepository.findInternalIps(vmIds, setOf(VmStatus.DELETING)).associate { it.vmId to it.internalIp }
         }
 
+    /**
+     * 포트·방화벽 원하는 상태를 다시 보낼 VM id (내부 API 공통 규약 7장). 내부 IP가 있는 가동 중·만료 정지 VM이다.
+     * 삭제 중인 VM은 회수한 룰이 되살아나므로 뺀다. 만드는 중이거나 만들지 못한 VM은 포트를 열 수 없어 보낼 상태가 없고, Infra가 방화벽 요청을 거절한다
+     */
+    @Transactional(readOnly = true)
+    fun networkVmIds(): List<String> = vmRepository.findNetworkVmIds(setOf(VmStatus.ACTIVE, VmStatus.SUSPENDED))
+
     private fun usageOf(
         ownerType: Vm.OwnerType,
         ownerId: String,

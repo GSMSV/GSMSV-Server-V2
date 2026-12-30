@@ -115,7 +115,7 @@ class DomainService(
     }
 
     /**
-     * DB의 활성 도메인 전체로 라우트를 다시 보낸다. VM 삭제가 삭제 시작을 커밋한 뒤 그 VM의 라우트를 회수할 때 부른다.
+     * DB의 활성 도메인 전체로 라우트를 다시 보낸다. VM 삭제가 삭제 시작을 커밋한 뒤 그 VM의 라우트를 회수할 때와 [NetworkResyncService]가 부른다.
      * 삭제 중인 VM은 활성 목록에서 빠지므로([com.gsmsv.api.vm.service.VmService.internalIpsOf]) 그 VM의 라우트가 사라진다.
      *
      * @throws BusinessException 반영 실패는 502 `GATEWAY_SYNC_FAILED`, 503 `UPSTREAM_UNAVAILABLE`

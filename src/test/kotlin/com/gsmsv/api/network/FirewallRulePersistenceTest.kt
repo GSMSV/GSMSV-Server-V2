@@ -32,7 +32,13 @@ import kotlin.test.assertTrue
 
 // 서비스가 트랜잭션을 나눠 쓰므로 테스트 트랜잭션으로 감싸지 않고, 끝나면 직접 지운다
 @Import(TestcontainersConfiguration::class)
-@SpringBootTest(properties = ["gsmsv.security.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q="])
+// 주기 재전송이 끼어들면 Infra 호출 기록이 달라지므로 끈다
+@SpringBootTest(
+    properties = [
+        "gsmsv.security.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q=",
+        "gsmsv.network.resync.enabled=false",
+    ],
+)
 @Tag("integration")
 class FirewallRulePersistenceTest
     @Autowired

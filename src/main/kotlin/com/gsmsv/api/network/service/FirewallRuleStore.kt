@@ -9,6 +9,7 @@ import com.gsmsv.api.network.domain.FirewallRuleSpec
 import com.gsmsv.api.network.domain.VmFirewall
 import com.gsmsv.api.network.repository.FirewallRuleRepository
 import com.gsmsv.api.network.repository.VmFirewallRepository
+import com.gsmsv.api.vm.service.VmService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -33,6 +34,7 @@ data class AddedFirewallRule(
 class FirewallRuleStore(
     private val ruleRepository: FirewallRuleRepository,
     private val firewallRepository: VmFirewallRepository,
+    private val vmService: VmService,
 ) {
     /**
      * 규칙을 저장하고 방화벽을 켠다.
@@ -79,6 +81,10 @@ class FirewallRuleStore(
         val state = stateOf(vmId)
         return state.copy(rules = state.rules.filter { it.id != excludingRuleId })
     }
+
+    /** 다시 보낼 상태. 삭제 중이거나 지워졌거나 내부 IP가 없는 VM이면 null이다 */
+    @Transactional(readOnly = true)
+    fun resyncState(vmId: String): FirewallState? = if (vmId in vmService.internalIpsOf(setOf(vmId))) stateOf(vmId) else null
 
     @Transactional
     fun delete(ruleId: String) {
