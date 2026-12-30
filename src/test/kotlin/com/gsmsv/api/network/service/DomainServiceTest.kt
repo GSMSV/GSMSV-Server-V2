@@ -266,6 +266,7 @@ class DomainServiceTest {
     fun `쓰던 이름이 예약어여도 그대로 보내며 포트를 바꿀 수 있다`() {
         val vm = activeVm()
         val domain = HttpsDomain(DOMAIN_ID, vm.id, "auth", 8080)
+        every { domainRepository.findAllByVmIdOrderByCreatedAtAscIdAsc(vm.id) } returns listOf(domain)
         every { domainRepository.saveAndFlush(domain) } returns domain
         every { domainRepository.findAllByOrderByCreatedAtAscIdAsc() } returns listOf(domain)
         every { vmService.internalIpsOf(any()) } returns mapOf(vm.id to VM_IP)
