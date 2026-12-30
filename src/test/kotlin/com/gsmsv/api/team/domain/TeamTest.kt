@@ -61,10 +61,18 @@ class TeamTest {
     }
 
     @Test
-    fun `승인되지 않은 팀 상태에서는 해체 요청을 거부한다`() {
+    fun `거절된 팀은 해체를 요청할 수 있다`() {
+        val team = Team(TEAM_ID, "테스트 팀", TeamStatus.REJECTED, "사유")
+
+        team.requestDissolution()
+
+        assertEquals(TeamStatus.DISSOLUTION_REQUESTED, team.status)
+    }
+
+    @Test
+    fun `승인도 거절도 아닌 팀 상태에서는 해체 요청을 거부한다`() {
         listOf(
             TeamStatus.PENDING,
-            TeamStatus.REJECTED,
             TeamStatus.DISSOLUTION_REQUESTED,
             TeamStatus.DISSOLVING,
             TeamStatus.DISSOLVED,

@@ -68,10 +68,11 @@ class Team(
         status = TeamStatus.PENDING
     }
 
+    val dissolutionRequestable: Boolean
+        get() = status == TeamStatus.APPROVED || status == TeamStatus.REJECTED
+
     fun requestDissolution() {
-        check(status == TeamStatus.APPROVED) {
-            "승인된 팀만 해체를 요청할 수 있습니다."
-        }
+        check(dissolutionRequestable) { "승인되었거나 거절된 팀만 해체를 요청할 수 있습니다." }
         status = TeamStatus.DISSOLUTION_REQUESTED
     }
 
