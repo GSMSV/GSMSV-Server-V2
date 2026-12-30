@@ -15,9 +15,13 @@ import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class NetworkResyncPollerTest {
     private val sent = mutableListOf<String>()
@@ -40,19 +44,22 @@ class NetworkResyncPollerTest {
             every { recordFullSent(any()) } answers { state = state.copy(lastFullSentAt = firstArg()) }
         }
     private val sessionLock = mockk<SessionAdvisoryLock>()
-    private var poller = poller()
 
-    private fun poller() =
+    // 부른 스레드에서 바로 돌린다
+    private val sameThread = mockk<ExecutorService> { every { execute(any()) } answers { firstArg<Runnable>().run() } }
+
+    private fun poller(executor: ExecutorService = sameThread) =
         NetworkResyncPoller(
             NetworkResyncService(vmService, domainService, portForwardService, firewallRuleService),
             health,
             stateRepository,
             sessionLock,
             NetworkResyncProperties(interval = INTERVAL),
-            // 부른 스레드에서 바로 돌린다
-            mockk<ExecutorService> { every { execute(any()) } answers { firstArg<Runnable>().run() } },
+            executor,
             mockk<Clock> { every { instant() } answers { now } },
         )
+
+    private var poller = poller()
 
     @BeforeEach
     fun setUp() {
@@ -120,6 +127,46 @@ class NetworkResyncPollerTest {
         sent.clear()
         poller.poll()
         assertEquals(emptyList(), sent)
+    }
+
+    @Test
+    fun `차례 잠금을 오래 기다리다 503이 난 대상은 남기고, Infra가 살아 있으면 나머지를 계속 보낸다`() {
+        // 차례가 오지 않은 503은 Infra가 내려간 503과 코드가 같다
+        failing["routes"] = BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
+        failing["firewall:$VM_A"] = BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE)
+
+        poller.poll()
+        assertEquals(ALL, sent)
+        assertEquals(NetworkResyncState(null, NOW), state)
+
+        sent.clear()
+        failing.clear()
+        poller.poll()
+        assertEquals(listOf("routes", "firewall:$VM_A"), sent)
+        assertEquals("boot-1", state.handledBootId)
+    }
+
+    @Test
+    fun `느린 대상이 있어도 스케줄러 스레드는 바로 돌아오고, 보내는 동안의 확인은 넘어간다`() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        onSend = {
+            started.countDown()
+            release.await(10, TimeUnit.SECONDS)
+        }
+        val executor = Executors.newSingleThreadExecutor()
+        val poller = poller(executor)
+
+        // 부른 스레드에서 보내면 전체를 다 보낸 뒤에야 돌아와 아래의 sent 개수가 1이 아니다
+        poller.poll()
+        assertTrue(started.await(10, TimeUnit.SECONDS))
+        poller.poll()
+        assertEquals(1, sent.size)
+
+        release.countDown()
+        executor.shutdown()
+        assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS))
+        assertEquals(ALL, sent)
     }
 
     @Test
