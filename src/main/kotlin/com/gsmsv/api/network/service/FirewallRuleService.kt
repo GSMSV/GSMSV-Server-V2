@@ -12,21 +12,21 @@ import com.gsmsv.api.network.dto.CreateFirewallRuleResponse
 import com.gsmsv.api.network.dto.FirewallRuleLimits
 import com.gsmsv.api.network.dto.FirewallRulePageResponse
 import com.gsmsv.api.network.dto.FirewallRuleResponse
-import com.gsmsv.api.network.repository.FirewallSyncLock
+import com.gsmsv.api.network.repository.NetworkSyncLock
 import com.gsmsv.api.vm.domain.Vm
 import org.springframework.stereotype.Service
 
 /**
  * VM 방화벽 규칙 목록·추가·삭제 (5.14~5.16). 로더가 돌려준 [Vm]과 [FirewallRule]을 받으므로 권한 판단은 끝난 상태다.
  *
- * 추가·삭제는 VM마다 차례 잠금([FirewallSyncLock]) 안에서 DB를 바꾸고 원하는 상태 전체를 Go에 보낸다 (내부 API 규약 4.1).
+ * 추가·삭제는 VM마다 차례 잠금([NetworkSyncLock]) 안에서 DB를 바꾸고 원하는 상태 전체를 Go에 보낸다 (내부 API 규약 4.1).
  * DB 트랜잭션 안에서 Go를 부르지 않는다(규약 7장·11장). 그래서 DB 작업은 [FirewallRuleStore]의 짧은 트랜잭션으로 끝내고,
  * Go 반영에 실패하면 DB를 바꾸기 전으로 직접 되돌린 뒤 그 오류(503)를 돌려준다.
  */
 @Service
 class FirewallRuleService(
     private val store: FirewallRuleStore,
-    private val syncLock: FirewallSyncLock,
+    private val syncLock: NetworkSyncLock,
     private val networkInfraClient: NetworkInfraClient,
 ) {
     /** 목록은 Go에 묻지 않고 DB 값만 읽는다 (원천은 DB다). 정렬은 Go에 보내는 순서와 같은 만든 순서다 */
@@ -60,7 +60,7 @@ class FirewallRuleService(
         request: CreateFirewallRuleRequest,
     ): CreateFirewallRuleResponse {
         val spec = FirewallRuleSpec.of(request.action, request.direction, request.protocol, request.dport, request.source)
-        return syncLock.withLock(vm.id) {
+        return syncLock.withFirewall(vm.id) {
             val added = store.add(vm.id, spec, PER_VM_LIMIT)
             try {
                 sync(vm.id, added.state)
@@ -82,7 +82,7 @@ class FirewallRuleService(
         vm: Vm,
         rule: FirewallRule,
     ) {
-        syncLock.withLock(vm.id) {
+        syncLock.withFirewall(vm.id) {
             sync(vm.id, store.state(vm.id, excludingRuleId = rule.id))
             store.delete(rule.id)
         }
