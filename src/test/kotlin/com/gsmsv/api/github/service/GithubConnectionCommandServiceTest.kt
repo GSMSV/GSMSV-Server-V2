@@ -22,6 +22,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.springframework.http.HttpStatus
 import java.util.Optional
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -60,6 +62,19 @@ class GithubConnectionCommandServiceTest {
 
         assertEquals(GithubConnectionStatus.CONNECTING, connection.status)
         assertEquals(connection.id, response.id)
+    }
+
+    @Test
+    fun `이미 연결됐거나 연결 중이면 다시 연결에 409 충돌을 돌려준다`() {
+        val connecting = GithubConnection.start(IdGenerator.githubConnectionId(), Owner.User(userId), userId)
+        val connected = connectedPersonal()
+
+        for (connection in listOf(connecting, connected)) {
+            val error = assertThrows<BusinessException> { service.reconnect(connection, null) }
+            assertEquals(ErrorCode.CONFLICT, error.errorCode)
+            assertEquals(HttpStatus.CONFLICT, error.errorCode.status)
+        }
+        verify(exactly = 0) { stateService.issue(any(), any()) }
     }
 
     @Test
