@@ -6,7 +6,7 @@ data class AdminTeamSummaryResponse(
     val id: String,
     val name: String,
     val status: String,
-    val leader: AdminTeamLeaderResponse,
+    val leader: AdminTeamLeaderResponse?,
     val memberCount: Long,
     val createdAt: java.time.Instant,
 )

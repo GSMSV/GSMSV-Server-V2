@@ -47,6 +47,8 @@ class SubdomainAvailabilityServiceTest {
             "status",
             "docs",
             "mail",
+            "app",
+            "ftp",
             "custom",
         )) {
             val result = service.check(name)

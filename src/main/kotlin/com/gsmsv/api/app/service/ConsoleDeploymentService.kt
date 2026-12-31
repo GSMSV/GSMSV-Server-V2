@@ -74,7 +74,10 @@ class ConsoleDeploymentService(
                 }
 
                 AppServiceSource.Archive -> {
-                    throw BusinessException(ErrorCode.CONFLICT, message = "압축 파일 서비스는 압축 파일을 올려 배포해야 합니다.")
+                    throw BusinessException(
+                        ErrorCode.SOURCE_TYPE_MISMATCH,
+                        details = mapOf("expected" to listOf("github", "image"), "actual" to "archive"),
+                    )
                 }
             }
         return requireNotNull(
@@ -94,11 +97,16 @@ class ConsoleDeploymentService(
         environment: AppEnvironment,
         commit: String?,
     ): String {
-        val branch = environment.branch ?: throw noBranch()
-        if (commit == null) {
-            return githubConnectionQueryService.findBranchHead(source.connectionId, app.owner, source.repo, branch) ?: throw noBranch()
-        }
+        val branch = environment.branch ?: throw noBranch(environment)
+
+        fun branchHead() =
+            githubConnectionQueryService.findBranchHead(source.connectionId, app.owner, source.repo, branch)
+                ?: throw noBranch(environment)
+
+        if (commit == null) return branchHead()
         if (!githubConnectionQueryService.isCommitOnBranch(source.connectionId, app.owner, source.repo, branch, commit)) {
+            // 브랜치가 GitHub에 없어도 커밋 확인은 false다. 그때는 커밋이 아니라 브랜치를 다시 골라야 한다
+            branchHead()
             throw invalidCommit("연결한 저장소의 환경 브랜치에 없는 커밋입니다.")
         }
         return commit
@@ -123,7 +131,8 @@ class ConsoleDeploymentService(
         image = image,
     )
 
-    private fun noBranch(): BusinessException = BusinessException(ErrorCode.CONFLICT, message = "환경에 배포할 브랜치가 없습니다.")
+    private fun noBranch(environment: AppEnvironment): BusinessException =
+        BusinessException(ErrorCode.ENV_BRANCH_NOT_SET, details = mapOf("env_id" to environment.id))
 
     private fun invalidCommit(reason: String): BusinessException =
         BusinessException(ErrorCode.VALIDATION_FAILED, details = mapOf("fields" to listOf(FieldErrorDetail("commit", reason))))

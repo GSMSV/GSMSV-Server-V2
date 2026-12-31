@@ -5,6 +5,7 @@ import com.gsmsv.api.app.domain.AppEnvironment
 import com.gsmsv.api.app.repository.AppEnvironmentRepository
 import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.global.authorization.Action
+import com.gsmsv.api.global.authorization.AdminActor
 import com.gsmsv.api.global.authorization.AuthorizationPolicy
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.PermissionsResolver
@@ -12,6 +13,9 @@ import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.TeamMembershipReader
 import com.gsmsv.api.global.authorization.TeamRole
 import com.gsmsv.api.global.authorization.UserActor
+import com.gsmsv.api.global.exception.BusinessException
+import com.gsmsv.api.global.exception.ErrorCode
+import com.gsmsv.api.global.grn.ResourceType
 import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.service.TeamService
@@ -21,6 +25,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -43,9 +48,10 @@ class AppQueryServiceTest {
         val newest = app("app-cccccccccccc", 3)
         every { loader.listVisible(actor, reader, Owner.User(USER_ID)) } returns listOf(old, newest, middle)
         every { users.findSummariesByIds(any()) } returns mapOf(USER_ID to summary())
+        every { users.findActiveNamesByIds(any()) } returns mapOf(USER_ID to "홍길동")
         every { permissions.resolve(actor, any<App>(), any()) } returns permissionMap()
 
-        val first = service.listPersonal(actor, CursorPageRequest(limit = 2))
+        val first = service.list(actor, Owner.User(USER_ID), CursorPageRequest(limit = 2))
         assertEquals(listOf(newest.id, middle.id), first.items.map { it.id })
         assertNotNull(first.nextCursor)
         assertEquals(
@@ -56,25 +62,73 @@ class AppQueryServiceTest {
         )
         assertEquals(permissionMap(), first.items.first().permissions)
 
-        val second = service.listPersonal(actor, CursorPageRequest(cursor = first.nextCursor, limit = 2))
+        val second = service.list(actor, Owner.User(USER_ID), CursorPageRequest(cursor = first.nextCursor, limit = 2))
         assertEquals(listOf(old.id), second.items.map { it.id })
         assertNull(second.nextCursor)
     }
 
     @Test
-    fun `팀 앱 목록은 확인된 팀 소유자로만 조회한다`() {
+    fun `팀 앱 목록은 그 팀 소유자로만 조회한다`() {
         val team = Team(TEAM_ID, "개발팀")
         val app = app("app-aaaaaaaaaaaa", 1, Owner.Team(TEAM_ID))
         every { loader.listVisible(actor, reader, Owner.Team(TEAM_ID)) } returns listOf(app)
         every { users.findSummariesByIds(any()) } returns mapOf(USER_ID to summary())
+        every { users.findActiveNamesByIds(any()) } returns mapOf(USER_ID to "홍길동")
         every { teams.findById(TEAM_ID) } returns team
         every { permissions.resolve(actor, app, any()) } returns permissionMap()
 
-        val item = service.listTeam(actor, team, CursorPageRequest()).items.single()
+        val item = service.list(actor, Owner.Team(TEAM_ID), CursorPageRequest()).items.single()
 
         assertEquals("개발팀", item.owner.name)
         assertEquals("team", item.owner.type.value)
         verify(exactly = 1) { loader.listVisible(actor, reader, Owner.Team(TEAM_ID)) }
+    }
+
+    @Test
+    fun `owner가 없으면 볼 수 있는 앱 전부를 항목별 소유자 이름과 함께 돌려준다`() {
+        val personal = app("app-aaaaaaaaaaaa", 1)
+        val teamApp = app("app-bbbbbbbbbbbb", 2, Owner.Team(TEAM_ID))
+        every { loader.listVisible(actor, reader, null) } returns listOf(personal, teamApp)
+        every { users.findSummariesByIds(any()) } returns mapOf(USER_ID to summary())
+        every { users.findActiveNamesByIds(any()) } returns emptyMap()
+        every { teams.findById(TEAM_ID) } returns Team(TEAM_ID, "개발팀")
+        every { permissions.resolve(actor, any<App>(), any()) } returns permissionMap()
+
+        val items = service.list(actor, null, CursorPageRequest()).items
+
+        assertEquals(listOf("개발팀", "홍길동"), items.map { it.owner.name })
+        assertEquals(listOf(null, null), items.map { it.createdBy })
+    }
+
+    @Test
+    fun `owner가 팀이면 팀원과 관리자만 보고 팀원이 아니면 404다`() {
+        val app = app("app-aaaaaaaaaaaa", 1, Owner.Team(TEAM_ID))
+        val membership = mockk<TeamMembershipReader>()
+        val query =
+            AppQueryService(
+                ServiceResourceLoader(AuthorizationPolicy(membership), mockk(relaxed = true)),
+                reader,
+                permissions,
+                users,
+                teams,
+                environments,
+            )
+        val admin = AdminActor(USER_ID)
+        every { reader.type } returns ResourceType.APP
+        every { reader.findAll() } returns listOf(app, app("app-bbbbbbbbbbbb", 2))
+        every { reader.findAllByOwners(any()) } returns listOf(app)
+        every { users.findSummariesByIds(any()) } returns emptyMap()
+        every { users.findActiveNamesByIds(any()) } returns emptyMap()
+        every { teams.findById(TEAM_ID) } returns Team(TEAM_ID, "개발팀")
+        every { permissions.resolve(any(), any<App>(), any()) } returns permissionMap()
+
+        every { membership.findMemberships(USER_ID) } returns mapOf(TEAM_ID to TeamRole.MEMBER)
+        assertEquals(listOf(app.id), query.list(actor, Owner.Team(TEAM_ID), CursorPageRequest()).items.map { it.id })
+        assertEquals(listOf(app.id), query.list(admin, Owner.Team(TEAM_ID), CursorPageRequest()).items.map { it.id })
+
+        every { membership.findMemberships(USER_ID) } returns emptyMap()
+        val error = assertThrows<BusinessException> { query.list(actor, Owner.Team(TEAM_ID), CursorPageRequest()) }
+        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, error.errorCode)
     }
 
     @Test
@@ -83,10 +137,12 @@ class AppQueryServiceTest {
         every { users.findSummariesByIds(any()) } returns mapOf(USER_ID to summary())
         every { permissions.resolve(actor, app, listOf(Action.VIEW, Action.UPDATE, Action.EXTEND, Action.DELETE)) } returns permissionMap()
         every { environments.findAllByAppId(app.id) } returns listOf(AppEnvironment("env-abcdefgh", app, "production"))
+        every { users.findActiveNamesByIds(any()) } returns mapOf(USER_ID to "홍길동")
 
         val detail = service.get(actor, app)
 
         assertEquals("creating", detail.status)
+        assertEquals("홍길동", detail.createdBy?.name)
         assertEquals("production", detail.envs.single().name)
         assertEquals(emptyList(), detail.services)
         assertEquals(emptyList(), detail.domains)
@@ -104,8 +160,11 @@ class AppQueryServiceTest {
         every { users.findSummariesByIds(any()) } returns mapOf(USER_ID to summary())
         every { teams.findById(TEAM_ID) } returns Team(TEAM_ID, "개발팀")
         every { environments.findAllByAppId(app.id) } returns emptyList()
+        every { users.findActiveNamesByIds(any()) } returns emptyMap()
 
         val result = query.get(actor, app)
+
+        assertNull(result.createdBy)
 
         assertEquals(mapOf("view" to true, "update" to false, "extend" to true, "delete" to false), result.permissions)
     }

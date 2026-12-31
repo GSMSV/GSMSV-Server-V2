@@ -1,5 +1,6 @@
 package com.gsmsv.api.database.dto
 
+import com.gsmsv.api.global.response.CreatedByResponse
 import com.gsmsv.api.global.response.OwnerResponse
 import java.time.Instant
 
@@ -35,10 +36,6 @@ data class DatabaseDetailStorageResponse(
     val ownerLimitGb: Double,
 )
 
-data class CreatedByResponse(
-    val name: String,
-)
-
 data class DatabaseResponse(
     val grn: String,
     val id: String,
@@ -51,7 +48,7 @@ data class DatabaseResponse(
     val connection: DatabaseConnectionResponse,
     val storage: DatabaseDetailStorageResponse,
     val maxConnections: Int,
-    val createdBy: CreatedByResponse,
+    val createdBy: CreatedByResponse?,
     val createdAt: Instant,
     val updatedAt: Instant,
     val expiresAt: Instant,

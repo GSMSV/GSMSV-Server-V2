@@ -177,8 +177,8 @@ gsmsv:
       base-domain: ${HTTPS_BASE_DOMAIN:localhost}
       # VM당 도메인 개수 한도 (Contracts-V2 openapi/network.yaml 5.11)
       per-vm-limit: 2
-      # v1 예약어 목록으로 시작한다. 목록은 계약이 아직 정하지 않았다 (Contracts-V2 23번 12장)
-      reserved-subdomains: admin,api,www,status,app,mail,ftp,gsmsv
+      # 계약이 정한 최소 예약어 목록 (Contracts-V2 openapi/network.yaml 5.11). 줄이지 않고 더하기만 한다
+      reserved-subdomains: admin,api,www,status,app,mail,ftp,gsmsv,login,auth,official,support,help,docs
     resync:
       # 네트워크 원하는 상태(HTTPS 라우트·포트·방화벽)를 Infra에 다시 보내는 간격 (Contracts-V2 rules/internal-api-rules.md 7장: 운영하며 정하는 값)
       # Infra 재시작은 check-interval 안에 알아채므로, interval은 놓친 변경을 막는 안전망이다. 어긋남이 남는 시간을 10분으로 묶으면서

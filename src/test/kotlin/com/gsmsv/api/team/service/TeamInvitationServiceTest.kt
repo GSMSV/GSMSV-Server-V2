@@ -68,6 +68,18 @@ class TeamInvitationServiceTest {
     }
 
     @Test
+    fun `해체를 요청했거나 해체 중이거나 해체된 팀은 초대할 수 없다`() {
+        listOf(TeamStatus.DISSOLUTION_REQUESTED, TeamStatus.DISSOLVING, TeamStatus.DISSOLVED).forEach { status ->
+            every { loader.load(actor, team.id, Action.INVITE_MEMBER, teamService) } returns Team(team.id, team.name, status)
+
+            val exception = assertFailsWith<BusinessException> { service.invite(actor, team.id, "student@example.test") }
+
+            assertEquals(ErrorCode.TEAM_NOT_APPROVED, exception.errorCode, status.name)
+        }
+        verify(exactly = 0) { mail.send(any(), any()) }
+    }
+
+    @Test
     fun `학교 도메인이 아닌 주소는 초대하지 않는다`() {
         every { loader.load(actor, team.id, Action.INVITE_MEMBER, teamService) } returns team
 

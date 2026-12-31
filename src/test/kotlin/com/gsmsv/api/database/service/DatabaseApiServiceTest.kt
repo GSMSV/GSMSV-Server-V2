@@ -10,7 +10,6 @@ import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.team.service.TeamService
-import com.gsmsv.api.user.dto.UserSummary
 import com.gsmsv.api.user.service.UserService
 import io.mockk.every
 import io.mockk.mockk
@@ -71,7 +70,7 @@ class DatabaseApiServiceTest {
     @Test
     fun `상세는 접속 정보와 용량 한도와 permissions를 채우고 비밀번호는 없다`() {
         val database = database("db-k3m9x2p7q4ta", owner = Owner.Team(TEAM))
-        every { userService.findSummariesByIds(listOf(ME)) } returns mapOf(ME to UserSummary(ME, "홍길동", "me@gsm.hs.kr"))
+        every { userService.findActiveNamesByIds(listOf(ME)) } returns mapOf(ME to "홍길동")
         every { teamService.findById(TEAM) } returns
             com.gsmsv.api.team.domain
                 .Team(TEAM, "GSMSV")
@@ -83,7 +82,7 @@ class DatabaseApiServiceTest {
 
         assertEquals("grn:$TEAM:db-k3m9x2p7q4ta", response.grn)
         assertEquals("GSMSV", response.owner.name)
-        assertEquals("홍길동", response.createdBy.name)
+        assertEquals("홍길동", response.createdBy?.name)
         assertEquals("db.example.com", response.connection.host)
         assertEquals("db-k3m9x2p7q4ta", response.connection.database)
         assertEquals("db-k3m9x2p7q4ta", response.connection.username)
@@ -94,14 +93,18 @@ class DatabaseApiServiceTest {
     }
 
     @Test
-    fun `개인 자원의 용량 한도는 개인 한도다`() {
+    fun `개인 자원의 용량 한도는 개인 한도이고 만든 사람을 찾지 못하면 null이다`() {
         val database = database("db-k3m9x2p7q4ta")
         every { userService.findSummariesByIds(any()) } returns emptyMap()
+        every { userService.findActiveNamesByIds(any()) } returns emptyMap()
         every { usageReader.usedGib(any()) } returns 0.0
         every { usageReader.ownerUsedGib(any()) } returns 0.0
         every { permissionsResolver.resolve(actor, database, any<Collection<Action>>()) } returns emptyMap()
 
-        assertEquals(1.0, service.get(actor, database).storage.ownerLimitGb)
+        val response = service.get(actor, database)
+
+        assertEquals(1.0, response.storage.ownerLimitGb)
+        assertNull(response.createdBy)
     }
 
     private fun database(

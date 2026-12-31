@@ -1,6 +1,7 @@
 package com.gsmsv.api.app.controller
 
 import com.gsmsv.api.app.domain.App
+import com.gsmsv.api.app.dto.AppSummaryResponse
 import com.gsmsv.api.app.dto.CreateAppResponse
 import com.gsmsv.api.app.repository.AppResourceReader
 import com.gsmsv.api.app.service.AppCommandService
@@ -13,6 +14,7 @@ import com.gsmsv.api.global.authorization.UserActor
 import com.gsmsv.api.global.exception.BusinessException
 import com.gsmsv.api.global.exception.ErrorCode
 import com.gsmsv.api.global.response.CursorPage
+import com.gsmsv.api.global.response.OwnerResponse
 import com.gsmsv.api.operation.domain.Operation
 import com.gsmsv.api.operation.domain.OperationType
 import com.gsmsv.api.operation.dto.OperationAcceptedResponse
@@ -22,6 +24,8 @@ import com.gsmsv.api.support.bearer
 import com.gsmsv.api.team.service.TeamService
 import com.ninjasquad.springmockk.MockkBean
 import io.mockk.every
+import io.mockk.verify
+import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.web.servlet.MockMvc
@@ -102,8 +106,8 @@ class AppQueryControllerTest(
     @MockkBean private lateinit var reader: AppResourceReader
 
     @Test
-    fun `개인 앱 목록은 owner 없이 조회하고 인증이 필요하다`() {
-        every { queries.listPersonal(UserActor(USER_ID), any()) } returns CursorPage(emptyList(), null)
+    fun `앱 목록은 owner가 없으면 전부를 조회하고 인증이 필요하다`() {
+        every { queries.list(UserActor(USER_ID), null, any()) } returns CursorPage(emptyList(), null)
 
         mockMvc.get("/api/v2/apps") { bearer(tokens.user(USER_ID)) }.andExpect {
             status { isOk() }
@@ -114,32 +118,86 @@ class AppQueryControllerTest(
     }
 
     @Test
+    fun `앱 목록의 owner는 me와 팀 id를 받는다`() {
+        every { queries.list(UserActor(USER_ID), Owner.User(USER_ID), any()) } returns CursorPage(emptyList(), null)
+        every { queries.list(UserActor(USER_ID), Owner.Team(TEAM_ID), any()) } returns CursorPage(emptyList(), null)
+
+        mockMvc.get("/api/v2/apps?owner=me") { bearer(tokens.user(USER_ID)) }.andExpect { status { isOk() } }
+        mockMvc.get("/api/v2/apps?owner=$TEAM_ID") { bearer(tokens.user(USER_ID)) }.andExpect { status { isOk() } }
+
+        verify(exactly = 1) { queries.list(UserActor(USER_ID), Owner.User(USER_ID), any()) }
+        verify(exactly = 1) { queries.list(UserActor(USER_ID), Owner.Team(TEAM_ID), any()) }
+    }
+
+    @Test
     fun `볼 수 없는 팀 목록은 404다`() {
-        every { teamLoader.load(UserActor(USER_ID), TEAM_ID, Action.VIEW, teams) } throws
+        every { queries.list(UserActor(USER_ID), Owner.Team(TEAM_ID), any()) } throws
             BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
 
-        mockMvc.get("/api/v2/teams/$TEAM_ID/apps") { bearer(tokens.user(USER_ID)) }.andExpect {
+        mockMvc.get("/api/v2/apps?owner=$TEAM_ID") { bearer(tokens.user(USER_ID)) }.andExpect {
             status { isNotFound() }
             jsonPath("$.code") { value("RESOURCE_NOT_FOUND") }
         }
     }
 
     @Test
-    fun `잘못된 팀 id와 페이지 쿼리는 400이다`() {
-        every { teamLoader.load(UserActor(USER_ID), "team-bad", Action.VIEW, teams) } throws
-            BusinessException(ErrorCode.INVALID_RESOURCE_ID)
-        mockMvc.get("/api/v2/teams/team-bad/apps") { bearer(tokens.user(USER_ID)) }.andExpect {
-            status { isBadRequest() }
-            jsonPath("$.code") { value("INVALID_RESOURCE_ID") }
+    fun `없앤 팀 앱 목록 경로는 받지 않는다`() {
+        mockMvc.get("/api/v2/teams/$TEAM_ID/apps") { bearer(tokens.user(USER_ID)) }.andExpect {
+            status { isMethodNotAllowed() }
+        }
+    }
+
+    @Test
+    fun `잘못된 owner와 페이지 쿼리는 400이다`() {
+        listOf("team-bad", "", USER_ID).forEach { owner ->
+            mockMvc.get("/api/v2/apps?owner=$owner") { bearer(tokens.user(USER_ID)) }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_RESOURCE_ID") }
+            }
         }
         mockMvc.get("/api/v2/apps?limit=0") { bearer(tokens.user(USER_ID)) }.andExpect {
             status { isBadRequest() }
             jsonPath("$.code") { value("VALIDATION_FAILED") }
         }
-        every { queries.listPersonal(UserActor(USER_ID), any()) } throws BusinessException(ErrorCode.INVALID_CURSOR)
+        every { queries.list(UserActor(USER_ID), null, any()) } throws BusinessException(ErrorCode.INVALID_CURSOR)
         mockMvc.get("/api/v2/apps?cursor=bad") { bearer(tokens.user(USER_ID)) }.andExpect {
             status { isBadRequest() }
             jsonPath("$.code") { value("INVALID_CURSOR") }
+        }
+    }
+
+    @Test
+    fun `앱 상세와 목록의 created_by는 보일 수 없으면 null로 나간다`() {
+        val app = App(APP_ID, "이름", Owner.User(USER_ID), USER_ID, Instant.parse("2027-01-01T00:00:00Z"))
+        val summary =
+            AppSummaryResponse(
+                grn = GRN,
+                id = APP_ID,
+                name = "이름",
+                owner = OwnerResponse.of(app.owner, "사용자"),
+                status = app.status,
+                createdBy = null,
+                createdAt = app.createdAt,
+                updatedAt = app.updatedAt,
+                expiresAt = app.expiresAt,
+                permissions = mapOf("delete" to true),
+            )
+        every { queries.list(UserActor(USER_ID), null, any()) } returns CursorPage(listOf(summary), null)
+        every { resourceLoader.load(UserActor(USER_ID), GRN, Action.VIEW, reader) } returns app
+        every { queries.get(UserActor(USER_ID), app) } returnsMany
+            listOf(detail(app), CreateAppResponse.from(app, "사용자", "", mapOf("delete" to true)))
+
+        mockMvc.get("/api/v2/apps") { bearer(tokens.user(USER_ID)) }.andExpect {
+            status { isOk() }
+            content { string(containsString(""""created_by":null""")) }
+        }
+        mockMvc.get("/api/v2/apps/$GRN") { bearer(tokens.user(USER_ID)) }.andExpect {
+            status { isOk() }
+            jsonPath("$.created_by.name") { value("사용자") }
+        }
+        mockMvc.get("/api/v2/apps/$GRN") { bearer(tokens.user(USER_ID)) }.andExpect {
+            status { isOk() }
+            content { string(containsString(""""created_by":null""")) }
         }
     }
 

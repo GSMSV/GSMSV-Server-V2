@@ -71,13 +71,19 @@ class AdminTeamService(
         val leaders = teamService.findLeaderUserIds(teams.map(Team::id))
         val summaries = userService.findSummariesByIds(leaders.values)
         return CursorPage.of(teams, page.limit, { Cursor(it.createdAt, it.id) }) { team ->
-            val leaderId = checkNotNull(leaders[team.id]) { "팀장 멤버십이 없는 팀입니다: ${team.id}" }
-            val leader = checkNotNull(summaries[leaderId]) { "팀장 사용자를 찾을 수 없습니다: $leaderId" }
+            // 해체된 팀은 멤버십을 모두 지우므로 팀장이 없다
+            val leader =
+                if (team.status == TeamStatus.DISSOLVED) {
+                    null
+                } else {
+                    val leaderId = checkNotNull(leaders[team.id]) { "팀장 멤버십이 없는 팀입니다: ${team.id}" }
+                    checkNotNull(summaries[leaderId]) { "팀장 사용자를 찾을 수 없습니다: $leaderId" }
+                }
             AdminTeamSummaryResponse(
                 id = team.id,
                 name = team.name,
                 status = team.status.name.lowercase(),
-                leader = AdminTeamLeaderResponse(leader.name, leader.email),
+                leader = leader?.let { AdminTeamLeaderResponse(it.name, it.email) },
                 memberCount = counts[team.id] ?: 0,
                 createdAt = team.createdAt,
             )

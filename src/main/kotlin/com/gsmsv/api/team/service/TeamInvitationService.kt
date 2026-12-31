@@ -14,7 +14,6 @@ import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.team.config.SchoolEmailProperties
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.domain.TeamInvitation
-import com.gsmsv.api.team.domain.TeamStatus
 import com.gsmsv.api.team.dto.AcceptInvitationResponse
 import com.gsmsv.api.team.dto.InvitationResponse
 import com.gsmsv.api.team.dto.InvitationTeamResponse
@@ -54,7 +53,7 @@ class TeamInvitationService(
         email: String,
     ) {
         val team = teamLoader.load(actor, teamId, Action.INVITE_MEMBER, teamService)
-        if (team.status == TeamStatus.REJECTED) throw BusinessException(ErrorCode.TEAM_NOT_APPROVED)
+        if (!team.acceptsInvitations) throw BusinessException(ErrorCode.TEAM_NOT_APPROVED)
         val normalizedEmail = email.trim().lowercase()
         validateEmail(normalizedEmail)
         if (userService.findByEmail(normalizedEmail)?.let { teamService.findRole(team.id, it.id) != null } == true) {
@@ -134,7 +133,7 @@ class TeamInvitationService(
         if (invitation.acceptedAt != null || invitation.canceledAt != null || !invitation.expiresAt.isAfter(now)) {
             throw BusinessException(ErrorCode.GONE)
         }
-        if (team.status == TeamStatus.REJECTED) throw BusinessException(ErrorCode.GONE)
+        if (!team.acceptsInvitations) throw BusinessException(ErrorCode.GONE)
 
         val user = userService.findById(userId) ?: throw BusinessException(ErrorCode.UNAUTHENTICATED)
         if (user.email.trim().lowercase() != invitation.email.trim().lowercase()) {

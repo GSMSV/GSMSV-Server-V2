@@ -6,6 +6,7 @@ import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.PermissionsResolver
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.response.CreatedByResponse
 import com.gsmsv.api.global.response.Cursor
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.CursorPageRequest
@@ -76,7 +77,8 @@ class VmQueryService(
         vm: Vm,
     ): VmDetailResponse {
         val owner = vm.owner
-        val users = userService.findSummariesByIds(listOfNotNull(vm.createdBy, owner.id.takeIf { owner is Owner.User }))
+        val users = userService.findSummariesByIds(listOfNotNull(owner.id.takeIf { owner is Owner.User }))
+        val creatorName = userService.findActiveNamesByIds(listOf(vm.createdBy))[vm.createdBy]
         val ownerName =
             when (owner) {
                 is Owner.User -> users[owner.id]?.name.orEmpty()
@@ -105,7 +107,7 @@ class VmQueryService(
             portForwards = portForwards.items,
             domains = domainService.list(vm).items,
             firewallRules = firewallRuleService.list(vm, ALL_FIREWALL_RULES).items,
-            createdBy = users[vm.createdBy]?.name.orEmpty(),
+            createdBy = CreatedByResponse.of(creatorName),
             createdAt = vm.createdAt,
             updatedAt = vm.updatedAt,
             expiresAt = vm.expiresAt,

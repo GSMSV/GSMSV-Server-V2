@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.json.JsonTest
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 
 @JsonTest
@@ -21,7 +22,7 @@ class ResourceResponseJsonTest(
         override val name: String,
         override val owner: OwnerResponse,
         override val status: SampleStatus,
-        override val createdBy: String,
+        override val createdBy: CreatedByResponse?,
         override val createdAt: Instant,
         override val updatedAt: Instant,
         override val expiresAt: Instant?,
@@ -35,7 +36,7 @@ class ResourceResponseJsonTest(
             name = "web",
             owner = OwnerResponse.of(Owner.Team("team-aaaaaaaaaaaa"), "개발팀"),
             status = SampleStatus.RUNNING,
-            createdBy = "홍길동",
+            createdBy = CreatedByResponse("홍길동"),
             createdAt = Instant.parse("2026-11-04T01:02:03Z"),
             updatedAt = Instant.parse("2026-11-04T01:02:04Z"),
             expiresAt = null,
@@ -49,10 +50,17 @@ class ResourceResponseJsonTest(
         assertEquals(
             """{"grn":"grn:team-aaaaaaaaaaaa:vm-k3m9x2p7q4ta","id":"vm-k3m9x2p7q4ta","name":"web",""" +
                 """"owner":{"type":"team","id":"team-aaaaaaaaaaaa","name":"개발팀"},"status":"RUNNING",""" +
-                """"created_by":"홍길동","created_at":"2026-11-04T01:02:03Z","updated_at":"2026-11-04T01:02:04Z",""" +
+                """"created_by":{"name":"홍길동"},"created_at":"2026-11-04T01:02:03Z","updated_at":"2026-11-04T01:02:04Z",""" +
                 """"expires_at":null,"permissions":{"delete":false,"extend":true}}""",
             json,
         )
+    }
+
+    @Test
+    fun `만든 사람을 보일 수 없으면 created_by 칸이 빠지지 않고 null이다`() {
+        val json = jsonMapper.writeValueAsString(sample.copy(createdBy = CreatedByResponse.of("")))
+
+        assertContains(json, """"created_by":null""")
     }
 
     @Test
