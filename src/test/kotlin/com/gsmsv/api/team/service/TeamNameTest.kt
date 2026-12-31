@@ -46,6 +46,15 @@ class TeamNameTest {
         assertRejected("\uFEFF팀")
     }
 
+    @Test
+    fun `한글 채움 문자는 거절하고 일반 한글은 받는다`() {
+        listOf('\u115F', '\u1160', '\u3164', '\uFFA0').forEach {
+            assertRejected("$it")
+            assertRejected("팀${it}이름")
+        }
+        assertEquals("한글 팀ㅋㅋ", normalizeTeamName("한글 팀ㅋㅋ"))
+    }
+
     private fun assertRejected(name: String) {
         val exception = assertFailsWith<BusinessException> { normalizeTeamName(name) }
 
