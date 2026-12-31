@@ -107,7 +107,7 @@ class DomainServiceTest {
     }
 
     @Test
-    fun `계약의 예약어 14개는 모두 400 VALIDATION_FAILED다`() {
+    fun `계약의 예약어 18개는 모두 400 VALIDATION_FAILED다`() {
         for (name in RESERVED_NAMES) {
             val error = assertThrows<BusinessException> { service.create(activeVm(), name, 8080) }
 
@@ -332,6 +332,25 @@ class DomainServiceTest {
         const val DOMAIN_ID = "domain-4k8m2q9t"
         const val VM_ID = "vm-k3m9x2p7q4ta"
         val RESERVED_NAMES =
-            listOf("admin", "api", "www", "status", "app", "mail", "ftp", "gsmsv", "login", "auth", "official", "support", "help", "docs")
+            listOf(
+                "admin",
+                "api",
+                "www",
+                "status",
+                "app",
+                "mail",
+                "ftp",
+                "gsmsv",
+                "login",
+                "auth",
+                "official",
+                "support",
+                "help",
+                "docs",
+                "console",
+                "account",
+                "signin",
+                "signup",
+            )
     }
 }
