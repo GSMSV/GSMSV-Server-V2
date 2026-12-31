@@ -83,7 +83,7 @@ class TeamDissolutionService(
         team: Team,
     ): TeamDissolutionRequestResponse {
         val lockedTeam = teamRepository.findForUpdate(team.id) ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
-        if (lockedTeam.status == TeamStatus.DISSOLUTION_REQUESTED) throw BusinessException(ErrorCode.CONFLICT)
+        if (!lockedTeam.dissolutionRequestable) throw BusinessException(ErrorCode.CONFLICT)
         lockedTeam.requestDissolution()
         teamRepository.save(lockedTeam)
         auditRecorder.record(actor, AuditEventType.TEAM_DISSOLUTION_REQUESTED, lockedTeam.id)

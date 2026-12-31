@@ -129,7 +129,7 @@ class ConsoleDeploymentServiceTest {
     }
 
     @Test
-    fun `환경에 브랜치가 없으면 409 CONFLICT다`() {
+    fun `환경에 브랜치가 없으면 409 ENV_BRANCH_NOT_SET이다`() {
         val app = App(APP_ID, "앱", Owner.User(USER_ID), USER_ID, Instant.parse("2027-01-01T00:00:00Z"))
         val environment = app.environments.single()
         val githubService = AppService(SERVICE_ID, app, "웹", AppServiceType.WEB, AppServiceSource.Github(CONNECTION_ID, REPO))
@@ -138,16 +138,29 @@ class ConsoleDeploymentServiceTest {
 
         val error = assertThrows<BusinessException> { service.deploy(app, githubService, environment.id, null, USER_ID) }
 
-        assertEquals(ErrorCode.CONFLICT, error.errorCode)
+        assertEquals(ErrorCode.ENV_BRANCH_NOT_SET, error.errorCode)
+        assertEquals(mapOf("env_id" to environment.id), error.details)
     }
 
     @Test
-    fun `GitHub에서 환경 브랜치를 찾지 못하면 409 CONFLICT다`() {
+    fun `GitHub에서 환경 브랜치를 찾지 못하면 409 ENV_BRANCH_NOT_SET이다`() {
         every { githubConnectionQueryService.findBranchHead(CONNECTION_ID, app.owner, REPO, "main") } returns null
 
         val error = assertThrows<BusinessException> { service.deploy(app, githubService, production.id, null, USER_ID) }
 
-        assertEquals(ErrorCode.CONFLICT, error.errorCode)
+        assertEquals(ErrorCode.ENV_BRANCH_NOT_SET, error.errorCode)
+        assertEquals(mapOf("env_id" to production.id), error.details)
+    }
+
+    @Test
+    fun `커밋을 골라도 환경 브랜치가 GitHub에 없으면 409 ENV_BRANCH_NOT_SET이다`() {
+        every { githubConnectionQueryService.isCommitOnBranch(CONNECTION_ID, app.owner, REPO, "main", OLD_SHA) } returns false
+        every { githubConnectionQueryService.findBranchHead(CONNECTION_ID, app.owner, REPO, "main") } returns null
+
+        val error = assertThrows<BusinessException> { service.deploy(app, githubService, production.id, OLD_SHA, USER_ID) }
+
+        assertEquals(ErrorCode.ENV_BRANCH_NOT_SET, error.errorCode)
+        verify(exactly = 0) { deploymentRepository.save(any()) }
     }
 
     @Test
@@ -168,10 +181,11 @@ class ConsoleDeploymentServiceTest {
     }
 
     @Test
-    fun `압축 파일 소스는 409 CONFLICT다`() {
+    fun `압축 파일 소스는 409 SOURCE_TYPE_MISMATCH다`() {
         val error = assertThrows<BusinessException> { service.deploy(app, archiveService, production.id, null, USER_ID) }
 
-        assertEquals(ErrorCode.CONFLICT, error.errorCode)
+        assertEquals(ErrorCode.SOURCE_TYPE_MISMATCH, error.errorCode)
+        assertEquals(mapOf("expected" to listOf("github", "image"), "actual" to "archive"), error.details)
     }
 
     @Test

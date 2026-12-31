@@ -7,6 +7,7 @@ import com.gsmsv.api.global.security.Role
 import com.gsmsv.api.team.config.SchoolEmailProperties
 import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.domain.TeamInvitation
+import com.gsmsv.api.team.domain.TeamStatus
 import com.gsmsv.api.team.repository.TeamInvitationRepository
 import com.gsmsv.api.user.domain.User
 import com.gsmsv.api.user.domain.UserStatus
@@ -109,6 +110,22 @@ class TeamInvitationAcceptTest {
             teamService.findByIdForUpdate(team.id)
             repository.findByTokenHashForUpdate(any())
         }
+    }
+
+    @Test
+    fun `해체를 요청했거나 해체 중이거나 해체된 팀의 초대는 gone으로 거절한다`() {
+        every { repository.findByTokenHash(any()) } returns invitation
+        every { repository.findByTokenHashForUpdate(any()) } returns invitation
+
+        listOf(TeamStatus.DISSOLUTION_REQUESTED, TeamStatus.DISSOLVING, TeamStatus.DISSOLVED).forEach { status ->
+            every { teamService.findByIdForUpdate(team.id) } returns Team(team.id, team.name, status)
+
+            val exception = assertFailsWith<BusinessException> { service.accept(user.id, "secret-token") }
+
+            assertEquals(ErrorCode.GONE, exception.errorCode, status.name)
+        }
+        assertNull(invitation.acceptedAt)
+        verify(exactly = 0) { teamService.addMember(any(), any(), any()) }
     }
 
     @Test

@@ -10,14 +10,13 @@ import com.gsmsv.api.global.authorization.Action
 import com.gsmsv.api.global.authorization.Actor
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.authorization.PermissionsResolver
-import com.gsmsv.api.global.authorization.RequestActor
 import com.gsmsv.api.global.authorization.ServiceResourceLoader
 import com.gsmsv.api.global.grn.GrnParser
+import com.gsmsv.api.global.response.CreatedByResponse
 import com.gsmsv.api.global.response.Cursor
 import com.gsmsv.api.global.response.CursorPage
 import com.gsmsv.api.global.response.CursorPageRequest
 import com.gsmsv.api.global.response.OwnerResponse
-import com.gsmsv.api.team.domain.Team
 import com.gsmsv.api.team.service.TeamService
 import com.gsmsv.api.user.service.UserService
 import org.springframework.stereotype.Service
@@ -32,22 +31,11 @@ class AppQueryService(
     private val teamService: TeamService,
     private val environmentRepository: AppEnvironmentRepository,
 ) {
+    /** [owner]가 null이면 볼 수 있는 앱 전부, 볼 수 없는 소유자면 404다 */
     @Transactional(readOnly = true)
-    fun listPersonal(
-        actor: RequestActor,
-        page: CursorPageRequest,
-    ): CursorPage<AppSummaryResponse> = list(actor, Owner.User(actor.userId), page)
-
-    @Transactional(readOnly = true)
-    fun listTeam(
+    fun list(
         actor: Actor,
-        team: Team,
-        page: CursorPageRequest,
-    ): CursorPage<AppSummaryResponse> = list(actor, Owner.Team(team.id), page)
-
-    private fun list(
-        actor: Actor,
-        owner: Owner,
+        owner: Owner?,
         page: CursorPageRequest,
     ): CursorPage<AppSummaryResponse> {
         val cursor = page.decodedCursor()
@@ -57,15 +45,10 @@ class AppQueryService(
                 .sortedWith(compareByDescending<App> { it.createdAt }.thenByDescending { it.id })
                 .filter { cursor == null || it.createdAt < cursor.createdAt || (it.createdAt == cursor.createdAt && it.id < cursor.id) }
                 .take(page.limit + 1)
-        val userIds = rows.map { it.createdByUserId } + listOfNotNull(owner.id.takeIf { owner is Owner.User })
-        val users = userService.findSummariesByIds(userIds)
-        val ownerName =
-            when (owner) {
-                is Owner.User -> users[owner.id]?.name.orEmpty()
-                is Owner.Team -> teamService.findById(owner.id)?.name.orEmpty()
-            }
+        val ownerNames = ownerNamesOf(rows.take(page.limit).map { it.owner })
+        val creatorNames = userService.findActiveNamesByIds(rows.take(page.limit).map { it.createdByUserId }.toSet())
         return CursorPage.of(rows, page.limit, { Cursor(it.createdAt, it.id) }) {
-            toSummary(actor, it, ownerName, users[it.createdByUserId]?.name.orEmpty())
+            toSummary(actor, it, ownerNames[it.owner].orEmpty(), creatorNames[it.createdByUserId])
         }
     }
 
@@ -75,8 +58,8 @@ class AppQueryService(
         app: App,
     ): CreateAppResponse {
         val owner = app.owner
-        val userIds = listOf(app.createdByUserId) + listOfNotNull(owner.id.takeIf { owner is Owner.User })
-        val users = userService.findSummariesByIds(userIds)
+        val users = userService.findSummariesByIds(listOfNotNull(owner.id.takeIf { owner is Owner.User }))
+        val creatorName = userService.findActiveNamesByIds(listOf(app.createdByUserId))[app.createdByUserId]
         val ownerName =
             when (owner) {
                 is Owner.User -> users[owner.id]?.name.orEmpty()
@@ -88,7 +71,7 @@ class AppQueryService(
             name = app.name,
             owner = OwnerResponse.of(owner, ownerName),
             status = app.status,
-            createdBy = users[app.createdByUserId]?.name.orEmpty(),
+            createdBy = CreatedByResponse.of(creatorName),
             createdAt = app.createdAt,
             updatedAt = app.updatedAt,
             expiresAt = app.expiresAt,
@@ -101,19 +84,31 @@ class AppQueryService(
         actor: Actor,
         app: App,
         ownerName: String,
-        creatorName: String,
+        creatorName: String?,
     ) = AppSummaryResponse(
         grn = GrnParser.format(app.owner.id, app.id),
         id = app.id,
         name = app.name,
         owner = OwnerResponse.of(app.owner, ownerName),
         status = app.status,
-        createdBy = creatorName,
+        createdBy = CreatedByResponse.of(creatorName),
         createdAt = app.createdAt,
         updatedAt = app.updatedAt,
         expiresAt = app.expiresAt,
         permissions = permissionsResolver.resolve(actor, app, APP_ACTIONS),
     )
+
+    /** 한 페이지의 소유자 이름을 한 번에 읽는다. 사용자는 한 번에, 팀은 서로 다른 팀마다 한 번 읽는다 */
+    private fun ownerNamesOf(owners: List<Owner>): Map<Owner, String> {
+        val distinct = owners.toSet()
+        val users = userService.findSummariesByIds(distinct.filterIsInstance<Owner.User>().map { it.id })
+        return distinct.associateWith { owner ->
+            when (owner) {
+                is Owner.User -> users[owner.id]?.name.orEmpty()
+                is Owner.Team -> teamService.findById(owner.id)?.name.orEmpty()
+            }
+        }
+    }
 
     private companion object {
         val APP_ACTIONS = listOf(Action.VIEW, Action.UPDATE, Action.EXTEND, Action.DELETE)

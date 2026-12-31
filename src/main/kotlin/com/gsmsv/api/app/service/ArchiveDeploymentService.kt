@@ -49,9 +49,8 @@ class ArchiveDeploymentService(
     ): OperationAcceptedResponse<DeploymentOperationResource> {
         val environment = cellQueryService.loadEnvironment(app, environmentId)
         cellQueryService.loadCell(service, environment)
-        if (service.status == AppServiceStatus.DELETING || service.source !is AppServiceSource.Archive) {
-            throw BusinessException(ErrorCode.CONFLICT)
-        }
+        if (service.status == AppServiceStatus.DELETING) throw BusinessException(ErrorCode.CONFLICT)
+        requireArchiveSource(service.source)
         if (file == null || file.isEmpty) throw invalidFile("압축 파일을 올려야 합니다.")
         val format = ArchiveFormat.of(file.originalFilename) ?: throw invalidFile("zip 또는 tar.gz 파일만 올릴 수 있습니다.")
         if (file.size > properties.maxFileSize.toBytes()) throw BusinessException(ErrorCode.PAYLOAD_TOO_LARGE)
@@ -80,6 +79,19 @@ class ArchiveDeploymentService(
             storage.delete(key)
             throw exception
         }
+    }
+
+    private fun requireArchiveSource(source: AppServiceSource) {
+        val actual =
+            when (source) {
+                is AppServiceSource.Github -> "github"
+                is AppServiceSource.Image -> "image"
+                AppServiceSource.Archive -> return
+            }
+        throw BusinessException(
+            ErrorCode.SOURCE_TYPE_MISMATCH,
+            details = mapOf("expected" to listOf("archive"), "actual" to actual),
+        )
     }
 
     // 메서드 안에서 실패하면 위 catch가 지우고, 커밋이 실패하면 여기서 지운다. 기록 없는 파일이 남지 않게 한다

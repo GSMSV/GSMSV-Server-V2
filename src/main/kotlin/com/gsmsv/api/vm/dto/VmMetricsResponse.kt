@@ -13,8 +13,8 @@ data class VmMetricPointResponse(
     val at: Instant,
     val cpuPercent: Double?,
     val memoryMb: Double?,
-    val netInBps: Double?,
-    val netOutBps: Double?,
-    val diskReadBps: Double?,
-    val diskWriteBps: Double?,
+    val netInBytesPerSec: Double?,
+    val netOutBytesPerSec: Double?,
+    val diskReadBytesPerSec: Double?,
+    val diskWriteBytesPerSec: Double?,
 )

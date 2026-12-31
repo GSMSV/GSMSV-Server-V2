@@ -45,11 +45,16 @@ class FirewallRulePersistenceTest
         private val userRepository: UserRepository,
         private val infra: FakeNetworkInfraClient,
     ) {
+        private val vmIds = mutableListOf<String>()
+        private val userIds = mutableListOf<String>()
+
         @AfterEach
         fun tearDown() {
+            infra.reset()
             ruleRepository.deleteAll()
             firewallRepository.deleteAll()
-            infra.reset()
+            vmRepository.deleteAllById(vmIds)
+            userRepository.deleteAllById(userIds)
         }
 
         @Test
@@ -124,6 +129,7 @@ class FirewallRulePersistenceTest
             userRepository.saveAndFlush(
                 User(id = userId, dataGsmId = "gsm-$userId", email = "$userId@example.com", name = "테스트 사용자"),
             )
+            userIds += userId
             val vm =
                 Vm.create(
                     id = IdGenerator.resourceId(ResourceType.VM),
@@ -140,6 +146,7 @@ class FirewallRulePersistenceTest
                     expiresAt = Instant.now().plusSeconds(3600),
                 )
             vm.markActive("192.0.2.10")
+            vmIds += vm.id
             return vmRepository.saveAndFlush(vm)
         }
     }

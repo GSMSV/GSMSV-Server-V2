@@ -89,7 +89,8 @@ class GithubConnectionQueryServiceTest {
 
         val e = assertThrows<BusinessException> { query.verifyForService(connecting.id, Owner.User(userId), "example/repo") }
 
-        assertEquals(ErrorCode.CONFLICT, e.errorCode)
+        assertEquals(ErrorCode.GITHUB_CONNECTION_NOT_READY, e.errorCode)
+        assertEquals(mapOf("connection_id" to connecting.id, "status" to "connecting"), e.details)
     }
 
     @Test
@@ -99,8 +100,8 @@ class GithubConnectionQueryServiceTest {
         val e1 = assertThrows<BusinessException> { query.listRepositories(connecting, CursorPageRequest()) }
         val e2 = assertThrows<BusinessException> { query.listBranches(connecting, "example/repo", CursorPageRequest()) }
 
-        assertEquals(ErrorCode.CONFLICT, e1.errorCode)
-        assertEquals(ErrorCode.CONFLICT, e2.errorCode)
+        assertEquals(ErrorCode.GITHUB_CONNECTION_NOT_READY, e1.errorCode)
+        assertEquals(ErrorCode.GITHUB_CONNECTION_NOT_READY, e2.errorCode)
     }
 
     @Test
@@ -141,7 +142,7 @@ class GithubConnectionQueryServiceTest {
             assertThrows<BusinessException> {
                 query.isCommitOnBranch(connecting.id, Owner.User(userId), "example/repo", "main", "b".repeat(40))
             }
-        assertEquals(ErrorCode.CONFLICT, notConnected.errorCode)
+        assertEquals(ErrorCode.GITHUB_CONNECTION_NOT_READY, notConnected.errorCode)
     }
 
     private fun connected(

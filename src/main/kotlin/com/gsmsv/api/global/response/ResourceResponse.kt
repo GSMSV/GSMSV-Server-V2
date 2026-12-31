@@ -15,8 +15,8 @@ interface ResourceResponse {
     val owner: OwnerResponse
     val status: Enum<*>
 
-    /** 만든 사람의 이름만 준다. 사용자 id는 드러내지 않는다. */
-    val createdBy: String
+    /** 만든 사람을 보일 수 없으면 null이다. 칸은 빠지지 않는다 */
+    val createdBy: CreatedByResponse?
     val createdAt: Instant
     val updatedAt: Instant
 
