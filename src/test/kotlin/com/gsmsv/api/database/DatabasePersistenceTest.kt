@@ -3,8 +3,11 @@ package com.gsmsv.api.database
 import com.gsmsv.api.TestcontainersConfiguration
 import com.gsmsv.api.database.domain.Database
 import com.gsmsv.api.database.domain.DatabaseEngine
+import com.gsmsv.api.database.domain.DatabaseStorageLevel
 import com.gsmsv.api.database.repository.DatabaseRepository
+import com.gsmsv.api.database.repository.DatabaseStorageUsageRepository
 import com.gsmsv.api.database.service.DatabaseResourceReader
+import com.gsmsv.api.database.service.DatabaseUsageReader
 import com.gsmsv.api.global.authorization.Owner
 import com.gsmsv.api.global.grn.IdGenerator
 import com.gsmsv.api.global.grn.ResourceType
@@ -32,6 +35,8 @@ class DatabasePersistenceTest
         private val databaseRepository: DatabaseRepository,
         private val databaseReader: DatabaseResourceReader,
         private val userRepository: UserRepository,
+        private val usageRepository: DatabaseStorageUsageRepository,
+        private val usageReader: DatabaseUsageReader,
     ) {
         @Test
         fun `저장한 DB를 id로 다시 꺼내고 소유자를 그대로 돌려준다`() {
@@ -71,6 +76,41 @@ class DatabasePersistenceTest
             val ids = databaseReader.findAllByOwners(listOf(Owner.User(creatorId), Owner.Team(teamId))).map { it.id }
 
             assertEquals(setOf(mine.id, teams.id), ids.toSet())
+        }
+
+        @Test
+        fun `소유자 용량은 삭제되지 않은 DB의 마지막 측정값을 더하고 측정 전이면 시각이 null이다`() {
+            val creatorId = saveUser()
+            val owner = Owner.User(creatorId)
+            val first = saveDatabase(owner, creatorId)
+            val second = saveDatabase(owner, creatorId)
+            assertEquals(0.0, usageReader.ownerUsedGib(owner))
+            assertNull(usageReader.ownerUsageUpdatedAt(owner))
+
+            val measuredAt = Instant.parse("2026-12-31T00:00:00Z")
+            usageRepository.saveAll(mapOf(first.id to 1L, second.id to 1L), measuredAt.minusSeconds(600))
+            usageRepository.saveAll(mapOf(first.id to (1L shl 30), second.id to (1L shl 29)), measuredAt)
+
+            assertEquals(0.5, usageReader.usedGib(second.id))
+            assertEquals(1.5, usageReader.ownerUsedGib(owner))
+            assertEquals(measuredAt, usageReader.ownerUsageUpdatedAt(owner))
+
+            first.markActive()
+            first.startDeleting()
+            first.markDeleted()
+            databaseRepository.saveAndFlush(first)
+            assertEquals(0.5, usageReader.ownerUsedGib(owner))
+        }
+
+        @Test
+        fun `용량 단계는 소유자마다 하나만 남기고 없으면 NORMAL이다`() {
+            val owner = Owner.Team(IdGenerator.teamId())
+            assertEquals(DatabaseStorageLevel.NORMAL, usageRepository.findLevel(owner))
+
+            usageRepository.saveLevel(owner, DatabaseStorageLevel.WARNING)
+            usageRepository.saveLevel(owner, DatabaseStorageLevel.FULL)
+
+            assertEquals(DatabaseStorageLevel.FULL, usageRepository.findLevel(owner))
         }
 
         private fun saveUser(): String {

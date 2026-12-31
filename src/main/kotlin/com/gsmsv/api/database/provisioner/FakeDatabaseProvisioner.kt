@@ -16,6 +16,7 @@ class FakeDatabaseProvisioner : SharedDatabaseProvisioner {
         val password: String,
         val maxConnections: Int,
         val locked: Boolean,
+        val writeLocked: Boolean = false,
     )
 
     fun account(databaseId: String): Account? = accounts[databaseId]
@@ -50,6 +51,17 @@ class FakeDatabaseProvisioner : SharedDatabaseProvisioner {
     override fun unlock(databaseId: String) {
         update(databaseId) { it.copy(locked = false) }
     }
+
+    override fun lockWrites(databaseId: String) {
+        update(databaseId) { it.copy(writeLocked = true) }
+    }
+
+    override fun unlockWrites(databaseId: String) {
+        update(databaseId) { it.copy(writeLocked = false) }
+    }
+
+    /** 데이터를 담지 않으므로 잴 것이 없다 */
+    override fun measureUsedBytes(): Map<String, Long> = emptyMap()
 
     override fun drop(databaseId: String) {
         DatabaseIdentifier.require(databaseId)
