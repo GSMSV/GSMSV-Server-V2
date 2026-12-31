@@ -34,6 +34,11 @@ spring:
     # 전제는 마이그레이션끼리 서로 의존하지 않는 것이다 (AGENTS.md 2.3)
     out-of-order: true
 
+logging:
+  pattern:
+    # 모든 로그 줄에 요청 id(RequestIdFilter의 MDC 값)를 붙인다. 응답의 request_id로 서버 기록을 찾는다. 요청 밖의 로그는 비어 있다
+    correlation: "[%X{request_id:-}] "
+
 gsmsv:
   app:
     subdomain:

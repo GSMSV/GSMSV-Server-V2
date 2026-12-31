@@ -224,7 +224,7 @@ com.gsmsv.api
 
 - 권한 판단은 이 서버의 **로더에서만** 한다 (`com.gsmsv.api.global.authorization`). Infra-V2에는 권한 판단 코드를 두지 않는다. Infra 호출은 로더를 통과한 뒤에만 한다
 - 로더는 3종이다
-  - `ServiceResourceLoader` (GRN): 파서 검사 → id로 DB 1회 조회 → DB 값으로 GRN을 다시 만들어 요청 GRN과 통째로 비교(다르면 404) → 규칙표 판단
+  - `ServiceResourceLoader` (GRN): 파서 검사 → id로 DB 1회 조회 → DB 값으로 GRN을 다시 만들어 요청 GRN과 통째로 비교(다르면 404) → 규칙표 판단. 404·403 거부는 이유와 함께 로그 한 줄을 남긴다 (DB 감사 테이블에는 넣지 않는다)
   - `SubResourceLoader` (부모 GRN + 하위 id, 또는 하위 자원 표기): 하위 id 형식 검사 → 부모를 위 과정으로 통과시킨 뒤 하위 자원을 찾고, 실제 부모가 요청의 부모와 같은지 확인(다르면 404). 부모 GRN 없이 하위 id만으로 찾는 길은 두지 않는다
   - `TeamLoader` (팀 id): 팀 id 형식 검사 → 같은 규칙표로 판단하고 감사 로그를 남긴다. 팀 앞으로 VM·데이터베이스를 만드는 동작도 이 로더로 판단한다
 - 오래 걸리는 작업(operation, `op-…`)은 `OperationLoader`로 판단한다. id 형식 검사 → DB 1회 조회 → 등록할 때 복사해 둔 대상 자원의 DB 소유자로 같은 규칙표 판단. 그래서 대상 자원이 지워진 뒤에도 보관 기간 동안 같은 기준으로 볼 수 있다. operation은 `OperationService.register`에 **로더가 돌려준 자원**을 넘겨서만 만든다
