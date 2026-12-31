@@ -38,7 +38,13 @@ import kotlin.test.assertTrue
 
 // 서비스가 트랜잭션을 나눠 쓰므로 테스트 트랜잭션으로 감싸지 않고, 끝나면 직접 지운다
 @Import(TestcontainersConfiguration::class)
-@SpringBootTest(properties = ["gsmsv.security.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q="])
+// 만료 스케줄러가 기동 직후 돌면 곧 만료되는 시험용 VM의 알림을 저장해 사용자를 지울 수 없으므로 끈다
+@SpringBootTest(
+    properties = [
+        "gsmsv.security.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q=",
+        "gsmsv.lifecycle.scheduler-enabled=false",
+    ],
+)
 @Tag("integration")
 class NetworkSyncIntegrationTest
     @Autowired
