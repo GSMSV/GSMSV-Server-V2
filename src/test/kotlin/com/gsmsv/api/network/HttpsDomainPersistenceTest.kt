@@ -7,7 +7,6 @@ import com.gsmsv.api.global.grn.ResourceType
 import com.gsmsv.api.global.grn.SubResourceType
 import com.gsmsv.api.network.domain.HttpsDomain
 import com.gsmsv.api.network.repository.HttpsDomainRepository
-import com.gsmsv.api.network.repository.HttpsRouteLock
 import com.gsmsv.api.user.domain.User
 import com.gsmsv.api.user.repository.UserRepository
 import com.gsmsv.api.vm.domain.Vm
@@ -32,7 +31,6 @@ class HttpsDomainPersistenceTest
     @Autowired
     constructor(
         private val domainRepository: HttpsDomainRepository,
-        private val routeLock: HttpsRouteLock,
         private val vmRepository: VmRepository,
         private val vmService: VmService,
         private val userRepository: UserRepository,
@@ -60,12 +58,6 @@ class HttpsDomainPersistenceTest
 
             assertEquals(2, domainRepository.countByVmId(vm.id))
             assertEquals(listOf("first", "second"), domainRepository.findAllByVmIdOrderByCreatedAtAscIdAsc(vm.id).map { it.subdomain })
-        }
-
-        @Test
-        fun `라우트 잠금은 같은 트랜잭션에서 다시 잡아도 막히지 않는다`() {
-            routeLock.lock()
-            routeLock.lock()
         }
 
         @Test

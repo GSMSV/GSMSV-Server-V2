@@ -179,6 +179,13 @@ gsmsv:
       per-vm-limit: 2
       # 계약이 정한 최소 예약어 목록 (Contracts-V2 openapi/network.yaml 5.11). 줄이지 않고 더하기만 한다
       reserved-subdomains: admin,api,www,status,app,mail,ftp,gsmsv,login,auth,official,support,help,docs
+    resync:
+      # 네트워크 원하는 상태(HTTPS 라우트·포트·방화벽)를 Infra에 다시 보내는 간격 (Contracts-V2 rules/internal-api-rules.md 7장: 운영하며 정하는 값)
+      # Infra 재시작은 check-interval 안에 알아채므로, interval은 놓친 변경을 막는 안전망이다. 어긋남이 남는 시간을 10분으로 묶으면서
+      # VM마다 요청 2개가 한 바퀴에 나가는 부담이 크지 않게 잡았다. VM이 많아져 한 바퀴가 길어지면 늘린다
+      interval: ${NETWORK_RESYNC_INTERVAL:10m}
+      # boot_id 확인 간격. @Scheduled에 들어가므로 ISO-8601 기간 형식으로 쓴다
+      check-interval: ${NETWORK_RESYNC_CHECK_INTERVAL:PT30S}
   vm:
     # 고를 수 있는 운영체제 (Contracts-V2 policies/quota.md 5장, 31번). 순서는 화면에 보여 줄 순서다
     # 최소 RAM·SSD는 운영체제 공식 최소 기준을 1 GiB 단위로 올림한 값이다

@@ -105,6 +105,18 @@ interface VmRepository : JpaRepository<Vm, String> {
     )
     fun sumPendingIncreaseByNode(): List<VmNodeSpecSum>
 
+    /** 네트워크 상태를 다시 보낼 VM을 고를 때만 쓴다. 자원 객체가 아니라 id만 읽는다. 같은 순서로 보내도록 만든 순서로 준다 */
+    @Query(
+        """
+        select v.id from Vm v
+        where v.status in :statuses and v.deletedAt is null and v.internalIp is not null
+        order by v.createdAt, v.id
+        """,
+    )
+    fun findNetworkVmIds(
+        @Param("statuses") statuses: Collection<VmStatus>,
+    ): List<String>
+
     /** 선언형 네트워크 상태를 만들 때 쓴다. 자원 객체가 아니라 id와 내부 IP만 읽는다 */
     @Query(
         """

@@ -98,6 +98,10 @@ class OperationService(
         report(operation, status, OperationStage.RUNNING, 0, error)
     }
 
+    /** 이미 권한을 지난 operation의 지금 상태를 다시 읽는다 (맡긴 결과를 응답에 담을 때) */
+    @Transactional(readOnly = true)
+    fun current(operationId: String): Operation = find(operationId)
+
     /** 이 서버가 Infra 작업 없이 처리하는 작업을 시작한다 */
     @Transactional
     fun startWithoutJob(operationId: String) {

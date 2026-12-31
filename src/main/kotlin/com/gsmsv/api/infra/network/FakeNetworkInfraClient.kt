@@ -32,6 +32,7 @@ class FakeNetworkInfraClient : NetworkInfraClient {
 
     val firewallSyncCalls: MutableList<FirewallSyncCall> = CopyOnWriteArrayList()
 
+    private val firewallByVm = ConcurrentHashMap<String, FirewallSyncCall>()
     private val portsByVm = ConcurrentHashMap<String, List<VmPortRule>>()
     private val failure = AtomicReference<BusinessException?>(null)
 
@@ -42,7 +43,7 @@ class FakeNetworkInfraClient : NetworkInfraClient {
     fun currentRoutes(): List<HttpsRoute> = routeSyncCalls.lastOrNull().orEmpty()
 
     /** VM별로 마지막에 받은 방화벽 상태. 받은 적이 없으면 null */
-    fun currentFirewall(vmId: String): FirewallSyncCall? = firewallSyncCalls.lastOrNull { it.vmId == vmId }
+    fun currentFirewall(vmId: String): FirewallSyncCall? = firewallByVm[vmId]
 
     fun failWith(exception: BusinessException?) = failure.set(exception)
 
@@ -51,6 +52,7 @@ class FakeNetworkInfraClient : NetworkInfraClient {
         routeSyncCalls.clear()
         firewallSyncCalls.clear()
         portsByVm.clear()
+        firewallByVm.clear()
         failure.set(null)
     }
 
@@ -60,7 +62,7 @@ class FakeNetworkInfraClient : NetworkInfraClient {
         ports: List<VmPortRule>,
     ): PortSyncResult {
         failure.get()?.let { throw it }
-        portSyncCalls += PortSyncCall(vmId, internalIp, ports)
+        portSyncCalls.record(PortSyncCall(vmId, internalIp, ports))
         val before =
             portsByVm
                 .put(vmId, ports)
@@ -84,14 +86,26 @@ class FakeNetworkInfraClient : NetworkInfraClient {
                 .orEmpty()
                 .map { it.id }
                 .toSet()
-        firewallSyncCalls += FirewallSyncCall(vmId, enabled, rules)
+        val call = FirewallSyncCall(vmId, enabled, rules)
+        firewallSyncCalls.record(call)
+        firewallByVm[vmId] = call
         val after = rules.map { it.id }.toSet()
         return FirewallSyncResult(applied = true, added = (after - before).size, removed = (before - after).size)
     }
 
     override fun syncHttpsRoutes(routes: List<HttpsRoute>): RouteSyncResult {
         failure.get()?.let { throw it }
-        routeSyncCalls += routes
+        routeSyncCalls.record(routes)
         return RouteSyncResult(applied = true)
+    }
+
+    // 주기 재전송이 계속 부르므로, 오래 켜 둔 개발 서버에서 기록이 끝없이 쌓이지 않게 오래된 것부터 버린다
+    private fun <T> MutableList<T>.record(call: T) {
+        add(call)
+        if (size > MAX_RECORDED_CALLS) removeAt(0)
+    }
+
+    private companion object {
+        const val MAX_RECORDED_CALLS = 1_000
     }
 }
