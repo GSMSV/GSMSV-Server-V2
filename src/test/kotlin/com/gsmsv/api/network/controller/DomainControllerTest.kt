@@ -118,6 +118,37 @@ class DomainControllerTest(
         postInvalid("""{"subdomain":"My-App","internal_port":8080}""", "VALIDATION_FAILED")
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["-app", "app-", "-"])
+    fun `서브도메인이 하이픈으로 시작하거나 끝나면 연결과 수정 모두 400 VALIDATION_FAILED다`(subdomain: String) {
+        postInvalid("""{"subdomain":"$subdomain","internal_port":8080}""", "VALIDATION_FAILED")
+        mockMvc
+            .patch("/api/v2/vms/$GRN/domains/$DOMAIN_ID") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"subdomain":"$subdomain"}"""
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("VALIDATION_FAILED") }
+            }
+        verify(exactly = 0) { domainService.update(any(), any(), any()) }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["a", "7", "my-app", "a--b"])
+    fun `한 글자와 가운데 하이픈은 서브도메인 형식 검사를 통과한다`(subdomain: String) {
+        every { loader.load(UserActor(ME), GRN, Action.DOMAIN, vmReader) } returns vm
+        every { domainService.create(vm, subdomain, 8080) } returns
+            CreateDomainResponse("domain-4k8m2q9t", "https://$subdomain.example.com", "synced")
+
+        mockMvc
+            .post("/api/v2/vms/$GRN/domains") {
+                bearer(tokens.user(ME))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"subdomain":"$subdomain","internal_port":8080}"""
+            }.andExpect { status { isCreated() } }
+    }
+
     @Test
     fun `서브도메인이 63자를 넘으면 400 VALIDATION_FAILED다`() {
         postInvalid("""{"subdomain":"${"a".repeat(64)}","internal_port":8080}""", "VALIDATION_FAILED")

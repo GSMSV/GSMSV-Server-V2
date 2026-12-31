@@ -23,6 +23,25 @@ class SubdomainAvailabilityService(
     private companion object {
         val NAME_PATTERN = Regex("^[a-z](?!.*--)[a-z0-9-]{1,61}[a-z0-9]$")
         val RESERVED =
-            setOf("admin", "api", "www", "status", "app", "mail", "ftp", "gsmsv", "login", "auth", "official", "support", "help", "docs")
+            setOf(
+                "admin",
+                "api",
+                "www",
+                "status",
+                "app",
+                "mail",
+                "ftp",
+                "gsmsv",
+                "login",
+                "auth",
+                "official",
+                "support",
+                "help",
+                "docs",
+                "console",
+                "account",
+                "signin",
+                "signup",
+            )
     }
 }
