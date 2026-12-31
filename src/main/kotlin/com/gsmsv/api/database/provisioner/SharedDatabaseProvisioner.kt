@@ -30,6 +30,18 @@ interface SharedDatabaseProvisioner {
     /** 잠근 계정을 푼다 (7.9 연장) */
     fun unlock(databaseId: String)
 
+    /**
+     * 데이터를 늘리는 권한을 거두고 기존 연결을 끊는다 (용량 초과).
+     * 읽기, `DELETE`, `TRUNCATE`, `DROP TABLE`은 남긴다. 이미 금지된 계정이어도 오류가 아니다
+     */
+    fun lockWrites(databaseId: String)
+
+    /** 거둔 권한을 돌려주고 기존 연결을 끊는다. 이미 풀린 계정이어도 오류가 아니다 */
+    fun unlockWrites(databaseId: String)
+
+    /** database id별 사용 용량(바이트). 테이블이 없는 database는 결과에 없다 */
+    fun measureUsedBytes(): Map<String, Long>
+
     /** database와 계정을 지운다. 이미 없어도 오류가 아니다 */
     fun drop(databaseId: String)
 }

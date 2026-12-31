@@ -72,6 +72,44 @@ class JdbcMysqlProvisioner(
         }
     }
 
+    override fun lockWrites(databaseId: String) {
+        DatabaseIdentifier.require(databaseId)
+        run(databaseId, "쓰기를 금지하지 못했습니다.") { connection ->
+            try {
+                connection.update("REVOKE $WRITE_PRIVILEGES ON ${quote(databaseId)}.* FROM ${account(databaseId)}")
+            } catch (e: SQLException) {
+                // 이미 금지된 계정이다. 권한만 바뀌고 결과를 저장하지 못했을 때 다시 불린다
+                if (e.errorCode != NO_SUCH_GRANT) throw e
+            }
+            // 열린 연결은 database 권한을 기억하고 있어, 끊지 않으면 계속 쓸 수 있다
+            killConnections(connection, databaseId)
+        }
+    }
+
+    override fun unlockWrites(databaseId: String) {
+        DatabaseIdentifier.require(databaseId)
+        run(databaseId, "쓰기 금지를 풀지 못했습니다.") { connection ->
+            connection.update("GRANT ALL PRIVILEGES ON ${quote(databaseId)}.* TO ${account(databaseId)}")
+            // 연결 풀에 남은 연결도 새 권한을 받게 한다
+            killConnections(connection, databaseId)
+        }
+    }
+
+    override fun measureUsedBytes(): Map<String, Long> =
+        try {
+            dataSource.connection.use { connection ->
+                // 기본값이면 테이블 크기를 하루 동안 캐시한다
+                connection.update("SET SESSION information_schema_stats_expiry = 0")
+                connection.createStatement().use { statement ->
+                    statement.executeQuery(MEASURE_SQL).use { rows ->
+                        buildMap { while (rows.next()) put(rows.getString(1), rows.getLong(2)) }
+                    }
+                }
+            }
+        } catch (e: SQLException) {
+            throw DatabaseProvisioningException("공유 DB 서버의 용량을 재지 못했습니다.", e)
+        }
+
     override fun drop(databaseId: String) {
         DatabaseIdentifier.require(databaseId)
         run(databaseId, "database를 지우지 못했습니다.") { connection ->
@@ -143,4 +181,18 @@ class JdbcMysqlProvisioner(
     private fun quote(identifier: String) = "`$identifier`"
 
     private fun account(databaseId: String) = "'$databaseId'@'%'"
+
+    private companion object {
+        /** MySQL `ER_NONEXISTING_GRANT`. 거둘 권한이 계정에 없다 */
+        const val NO_SUCH_GRANT = 1141
+
+        /** 데이터나 객체를 늘릴 수 있는 권한. 임시 테이블은 만든 뒤 권한 검사 없이 쓸 수 있어 함께 막는다 */
+        const val WRITE_PRIVILEGES =
+            "INSERT, UPDATE, CREATE, ALTER, INDEX, REFERENCES, CREATE TEMPORARY TABLES, " +
+                "CREATE VIEW, CREATE ROUTINE, ALTER ROUTINE, EVENT, TRIGGER"
+
+        const val MEASURE_SQL =
+            "SELECT table_schema, SUM(COALESCE(data_length, 0) + COALESCE(index_length, 0)) " +
+                "FROM information_schema.tables WHERE table_schema LIKE 'db-%' AND table_type = 'BASE TABLE' GROUP BY table_schema"
+    }
 }

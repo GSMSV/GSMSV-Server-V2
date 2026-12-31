@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.testcontainers.mysql.MySQLContainer
+import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
 import kotlin.test.assertEquals
@@ -118,6 +119,65 @@ class JdbcMysqlProvisionerTest {
 
         assertFalse(databaseExists(id))
         assertFailsWith<SQLException> { connect(id, password) }
+    }
+
+    @Test
+    fun `쓰기를 금지하면 읽기와 삭제만 되고 풀면 다시 쓸 수 있다`() {
+        val id = "db-gggggggggggg"
+        provisioner.create(id, password, 10)
+        val open = connect(id, password)
+        open.run("CREATE TABLE t (id INT)", "CREATE TABLE u (id INT)", "INSERT INTO t VALUES (1), (2)")
+
+        provisioner.lockWrites(id)
+        provisioner.lockWrites(id)
+
+        // 열려 있던 연결로도 계속 쓸 수 없다
+        assertFailsWith<SQLException> { open.run("INSERT INTO t VALUES (3)") }
+        connect(id, password).use { connection ->
+            listOf(
+                "INSERT INTO t VALUES (3)",
+                "UPDATE t SET id = 9",
+                "CREATE TABLE v (id INT)",
+                "CREATE TEMPORARY TABLE w (id INT)",
+                "ALTER TABLE t ADD COLUMN name TEXT",
+            ).forEach { sql -> assertFailsWith<SQLException>(sql) { connection.run(sql) } }
+            connection.run("SELECT * FROM t", "DELETE FROM t WHERE id = 1", "TRUNCATE TABLE t", "DROP TABLE u")
+        }
+
+        provisioner.unlockWrites(id)
+        provisioner.unlockWrites(id)
+        connect(id, password).use { it.run("INSERT INTO t VALUES (3)", "CREATE TABLE v (id INT)") }
+    }
+
+    @Test
+    fun `database별 용량을 재고 데이터를 비우면 줄어든다`() {
+        val id = "db-hhhhhhhhhhhh"
+        val empty = "db-jjjjjjjjjjjj"
+        provisioner.create(id, password, 10)
+        provisioner.create(empty, password, 10)
+        connect(id, password).use { connection ->
+            connection.run("CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, body LONGTEXT)")
+            repeat(8) { connection.run("INSERT INTO t (body) VALUES (REPEAT('a', 1048576))") }
+
+            // 크기 통계는 서버가 뒤에서 갱신한다
+            waitUntil { (provisioner.measureUsedBytes()[id] ?: 0) >= 8L * 1024 * 1024 }
+            assertFalse(empty in provisioner.measureUsedBytes())
+
+            connection.run("DELETE FROM t")
+            waitUntil { (provisioner.measureUsedBytes()[id] ?: 0) < 1024 * 1024 }
+        }
+    }
+
+    private fun waitUntil(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 60_000_000_000
+        while (!condition()) {
+            assertTrue(System.nanoTime() < deadline, "60초 안에 조건을 만족하지 못했습니다.")
+            Thread.sleep(500)
+        }
+    }
+
+    private fun Connection.run(vararg statements: String) {
+        createStatement().use { statement -> statements.forEach { statement.execute(it) } }
     }
 
     private fun connect(

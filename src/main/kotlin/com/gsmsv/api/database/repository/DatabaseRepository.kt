@@ -41,6 +41,12 @@ interface DatabaseRepository : JpaRepository<Database, String> {
         ownerIds: Collection<String>,
     ): List<Database>
 
+    /** 용량 측정이 대상 DB를 고를 때만 쓴다. id로 찾는 길이 아니다 */
+    fun findAllByIsolationAndStatusInAndDeletedAtIsNull(
+        isolation: DatabaseIsolation,
+        statuses: Collection<DatabaseStatus>,
+    ): List<Database>
+
     /** 만료 스케줄러가 처리할 DB를 고를 때만 쓴다. id로 찾는 길이 아니다 */
     fun findAllByIsolationAndStatusInAndExpiresAtLessThanEqualAndDeletedAtIsNull(
         isolation: DatabaseIsolation,
